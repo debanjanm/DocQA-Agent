@@ -6,17 +6,10 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 
-const PLACEHOLDERS: Record<string, string> = {
-  story_developer: "Describe your story idea...",
-  mystery_generator: "Describe your story idea — I'll turn it into a mystery you solve...",
-};
-
 export function ChatInput({
-  agentType,
   disabled,
   onSend,
 }: {
-  agentType: string;
   disabled: boolean;
   onSend: (message: string) => void;
 }) {
@@ -40,7 +33,7 @@ export function ChatInput({
             submit();
           }
         }}
-        placeholder={PLACEHOLDERS[agentType] ?? "Ask something..."}
+        placeholder="Ask something about this knowledge base..."
         disabled={disabled}
         rows={1}
         className="max-h-40 min-h-11 resize-none"

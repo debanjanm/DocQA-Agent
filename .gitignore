@@ -1,7 +1,6 @@
 data/faiss_indexes/
 data/raw/
 data/shonku.db
-data/mysteries/
 data/chroma/
 __pycache__/
 *.pyc

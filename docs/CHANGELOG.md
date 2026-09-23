@@ -13,6 +13,14 @@ verified live) stays in [PLAN.md](PLAN.md) — this file is the terse index.
   `/datasets`, `/uploads`, `/charts/{filename}` endpoints, the frontend's
   dataset/CSV picker and chart rendering, and the
   `pandas`/`scikit-learn`/`matplotlib`/`seaborn` dependencies
+- Descoped to a single-agent DocQA app (see `PLAN.md`'s Done section) —
+  removed the Recommendation, Story Developer, and Mystery Generator agents,
+  the memory layer's Neo4j entity-graph half (vector-only now), the legacy
+  Streamlit frontend, the frontend's agent-picker, and their only remaining
+  data (`data/products/`, `data/mysteries/`, plus already-orphaned
+  `data/charts/`/`data/uploads/` from the earlier Data Analyst removal).
+  `torch`/`open-clip-torch`/`Pillow`/`neo4j`/`streamlit` dropped from
+  `requirements.txt`
 
 ### Added
 - `docs/` folder — `PLAN.md` moved here, this changelog added alongside it

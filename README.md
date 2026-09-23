@@ -1,31 +1,31 @@
-# Project Shonku
+# DocQA Agent
 
-AI application platform, not a single chatbot. Users pick an **agent**
-first, then that agent's **source** — a curated Knowledge Base for
-Document Q&A, nothing (fixed catalog) for Product Recommendations, or
-nothing (the user's own message is the source) for Story Developer and
-Mystery Generator.
+Chat with a curated knowledge base. Pick a Knowledge Base, ask questions,
+get cited answers — powered by hybrid retrieval and long-term memory of
+what you've told it before.
 
-MVP v1 stack: `deepagents` (LangGraph) agents, OpenRouter for generation,
-FastAPI backend, Streamlit frontend. Document Q&A uses hybrid retrieval —
-FAISS (local, file-based dense/semantic search) + BM25 (sparse/keyword),
-merged via Reciprocal Rank Fusion — with local sentence-transformers
-embeddings. Product Recommendations wraps a CLIP + ChromaDB +
-LLM-reranking search pipeline as a single tool so it fits the same agent
-shape as the others. Story Developer expands a one-line idea into a
-title/synopsis/characters/scene. Mystery Generator builds a crime case
-you have to solve — the solution lives in a hidden per-conversation file
-the agent writes but never quotes back until you guess or give up.
-Conversations for all four agents persist in a local SQLite file
-(`data/shonku.db`) — a chat survives a page refresh or a server restart,
-and each conversation is locked to the agent+source it started with.
+Stack: `deepagents` (LangGraph) agent, OpenRouter for generation, FastAPI
+backend, Next.js frontend. Hybrid retrieval — FAISS (local, file-based
+dense/semantic search) + BM25 (sparse/keyword), merged via Reciprocal Rank
+Fusion — with local sentence-transformers embeddings, no external key
+needed for retrieval itself. Conversations persist in a local SQLite file
+(`data/shonku.db`) — a chat survives a page refresh or a server restart.
 
-A cross-agent memory layer (`backend/memory/`) runs alongside every chat:
+A long-term memory layer (`backend/memory/`) runs alongside every chat:
 after each turn, an LLM extracts durable facts about the user (name,
-preferences, goals) into ChromaDB (local embeddings) + an optional Neo4j
-entity graph, and every agent's next reply — regardless of which agent —
+preferences, goals) into ChromaDB (local embeddings), and the next reply
 gets those facts injected into its system prompt. Fully automatic, no UI
 yet to browse or manage stored memories. See "Memory layer" below.
+
+*This was originally a 4-agent platform (Document Q&A, Product
+Recommendations, Story Developer, Mystery Generator); descoped to a single,
+more heavyweight DocQA agent. Full history in
+[docs/PLAN.md](docs/PLAN.md) and [docs/CHANGELOG.md](docs/CHANGELOG.md).*
+
+## Architecture
+
+Component diagram + a representative request-sequence diagram + the real
+design decisions and why: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Setup
 
@@ -40,18 +40,8 @@ cp .env.example .env   # fill in OPENROUTER_API_KEY
 ```bash
 python -m backend.offline_pipeline.ingest              # build/update FAISS indexes from data/kbs
 uvicorn backend.online_pipeline.main:app --reload   # backend on :8000
+cd frontend-web && npm install && npm run dev       # frontend on :3000
 ```
-
-Two frontends currently exist, both talk to the same backend on `:8000`:
-
-```bash
-streamlit run frontend/app.py         # Streamlit — the original, on :8501
-cd frontend-web && npm install && npm run dev   # Next.js — full parity, on :3000
-```
-
-`frontend-web/` (TypeScript, Tailwind, shadcn/ui) is the one being kept —
-`frontend/app.py` stays around only until it's had more real use. See
-`docs/PLAN.md`'s Done section for what was ported and verified.
 
 ## Ingestion (offline pipeline)
 
@@ -107,37 +97,25 @@ path every KB uses, not a separate simulation. Defaults to a 50-paper slice
 
 ## Memory layer
 
-Every agent has its own long-term memory of the user, ported from `AIF-Remembrane`'s
-Mem0-architecture pipeline (Extract → Search → Update → Store), adapted to Shonku's
-sync backend and local-first embeddings:
+Long-term memory of the user, ported from `AIF-Remembrane`'s Mem0-architecture
+pipeline (Extract → Search → Update → Store), adapted to a sync backend and
+local-first embeddings — vector-only (no entity graph):
 
 1. **Extract** — after each chat turn, an LLM (`LLM_MODEL` env var) pulls durable
    facts from the exchange (preferences, biographical details, corrections)
 2. **Search** — embeds each fact (local `sentence-transformers/all-MiniLM-L6-v2`,
    same model `backend/retrieval.py` uses — no OpenRouter embedding cost) and finds
-   related existing memories in ChromaDB, expanded via the Neo4j entity graph if
-   connected
+   related existing memories in ChromaDB
 3. **Update** — an LLM decides ADD / UPDATE / DELETE / SKIP per fact against what's
    already stored, avoiding duplicate/stale memories
-4. **Store** — writes to ChromaDB (`CHROMA_PERSIST_PATH`, scratch, gitignored) and,
-   if configured, Neo4j AuraDB (entity relationships, enables graph-expanded recall)
+4. **Store** — writes to ChromaDB (`CHROMA_PERSIST_PATH`, scratch, gitignored)
 
-At the start of every chat turn, the current agent's system prompt gets a
-`## Relevant memories about this user` block injected — scoped per agent: a fact
-learned in one Document Q&A conversation is recalled in any other Document Q&A
-conversation, but never surfaces in Story Developer or any other agent. Each
-memory is tagged with the conversation it came from too (for provenance), but
-recall isn't locked to that single conversation — it spans every conversation
-with the same agent, which is what makes it "long-term" at all. Storage runs as
-a background thread after the response streams, so it adds no latency.
+At the start of every chat turn, the system prompt gets a
+`## Relevant memories about this user` block injected. Storage runs as a
+background thread after the response streams, so it adds no latency.
 
-No login exists in Shonku (single-user by design), so memory is scoped to one
-fixed user id, not per-account. The Neo4j graph is an enhancement, not a
-requirement — if it's unreachable (wrong credentials, or an AuraDB free instance
-that's paused/expired) the app logs a warning at startup and falls back to
-vector-only memory; chat is unaffected either way. Needs `NEO4J_URI`,
-`NEO4J_USERNAME`, `NEO4J_PASSWORD`, `NEO4J_DATABASE` in `.env` (free tier at
-[neo4j.com/cloud/aura](https://neo4j.com/cloud/aura/)) to enable it.
+No login exists (single-user by design), so memory is scoped to one fixed
+user id, not per-account.
 
 Nothing to run manually — this is wired into `/chat` automatically. No browser UI
 yet for viewing/deleting stored memories (see [docs/PLAN.md](docs/PLAN.md)).
@@ -164,62 +142,46 @@ either way.
 
 ```
 backend/
-  kb.py               # shared: KB registry, scans data/kbs/*/kb.yaml
-  retrieval.py         # shared: hybrid FAISS+BM25 search (RRF merge), local embeddings
-  db.py                 # shared: SQLite conversation/message persistence
-  config.py               # shared: router model config
-  logging_config.py        # shared: logging setup
-  memory/                    # shared: cross-agent memory (Extract->Search->Update->Store)
+  kb.py               # KB registry, scans data/kbs/*/kb.yaml
+  retrieval.py         # hybrid FAISS+BM25 search (RRF merge), local embeddings
+  db.py                 # SQLite conversation/message persistence
+  config.py               # router model config
+  logging_config.py        # logging setup
+  memory/                    # long-term memory (Extract->Search->Update->Store, vector-only)
     manager.py                  # orchestrator, called from main.py before/after each chat turn
     chroma_store.py               # vector store (local embeddings, data/chroma/)
-    neo4j_store.py                  # entity graph (Neo4j AuraDB, optional)
-    pipeline.py                       # extraction + update-decision LLM calls, synthesis
-    models.py                           # Memory / MemoryScope / ExtractedFact / etc.
-  agents/
-    docqa/
-      agent.py              # deepagents agent + KB retrieval tool
-      router.py              # easy/hard model routing middleware (has an eval:
-                              #   python -m backend.agents.docqa.router)
-    recommendation/
-      agent.py              # deepagents agent, ONE tool wrapping the whole pipeline
-      embedding_service.py   # CLIP (open_clip), text/image -> 512-d vectors
-      vector_store.py         # ChromaDB wrapper (persist_dir -> data/products/chroma_db)
-      llm_service.py           # LLM query expansion + reranking
-      models.py                 # Product / SearchResponse / RankedProduct / QueryExpansion
-    story_developer/
-      agent.py              # deepagents agent, 3 subagents (writer, scene-director, editor),
-                             #   stateless
-    mystery_generator/
-      agent.py              # deepagents agent, 4 subagents (planner, researcher, scenarist,
-                             #   validator); FilesystemBackend per conversation
-                             #   (data/mysteries/<conversation_id>/solution.md) holds the
-                             #   hidden solution the agent writes but doesn't quote back
+    pipeline.py                     # extraction + update-decision LLM calls, synthesis
+    models.py                         # Memory / MemoryScope / ExtractedFact / etc.
+  agents/docqa/
+    agent.py              # deepagents agent + KB retrieval tool
+    router.py              # easy/hard model routing middleware (has an eval:
+                            #   python -m backend.agents.docqa.router)
+    skills/sec-filing-periods/  # deepagents Agent Skill for cross-quarter comparisons
   offline_pipeline/
     loaders.py               # file-type -> document loader dispatch
     ingest.py                  # incremental ingestion CLI
     download_sec_10q.py          # SEC EDGAR -> data/raw/sec_10q/ (scratch)
     download_arxiv.py            # arXiv search -> data/raw/arxiv/<topic>/ (scratch)
+    eval_retrieval.py            # Recall@k/MRR eval against open_ragbench
   online_pipeline/
-    main.py   # FastAPI app: /agents, /kbs (+ CRUD: create/delete a KB,
-               # list/upload/delete its documents, trigger ingest),
-               # /conversations, /chat, /products/images/{filename}
-frontend/
-  app.py        # Streamlit UI: agent picker -> source picker -> chat (being phased out)
+    main.py   # FastAPI app: /kbs (+ CRUD: create/delete a KB, list/upload/delete
+               # its documents, trigger ingest), /conversations, /chat
 frontend-web/
   app/          # Next.js app router: page.tsx (Suspense wrapper) -> chat-app.tsx (chat,
                 #   all state/logic), kbs/page.tsx (Knowledge Base admin tab)
-  components/   # agent-picker, source-picker, conversation-history, chat-messages, chat-input,
-                #   product-image-grid, top-nav, kb-list, kb-detail, kb-create-dialog,
+  components/   # source-picker (KB picker), conversation-history, chat-messages,
+                #   chat-input, top-nav, kb-list, kb-detail, kb-create-dialog,
                 #   ui/ (shadcn primitives)
   lib/          # api.ts (fetch wrappers + the SSE streamChat() client), types.ts
 docs/
-  PLAN.md       # roadmap: done / next / production-readiness phases
-  CHANGELOG.md  # terse per-commit index, points back into PLAN.md for detail
+  PLAN.md          # roadmap: done / next / production-readiness phases
+  CHANGELOG.md     # terse per-commit index, points back into PLAN.md for detail
+  ARCHITECTURE.md  # component + sequence diagrams, key decisions
+tests/
+  test_retrieval.py, test_db.py, memory/  # pytest, mocked LLM calls, no network
 data/
   kbs/<slug>/            # KB source files + kb.yaml (ingested)
   raw/                   # scratch downloads, not ingested directly (gitignored)
-  products/              # catalog.json + images/ + chroma_db/ (seeded, committed)
-  mysteries/<conversation_id>/  # solution.md per mystery conversation (gitignored)
   chroma/                # generated: memory vector store (gitignored)
   faiss_indexes/<slug>/  # generated: FAISS index + bm25.pkl + manifest.json (gitignored)
   shonku.db              # generated: conversations + messages (gitignored)

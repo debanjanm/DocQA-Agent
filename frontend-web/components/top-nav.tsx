@@ -15,7 +15,7 @@ export function TopNav() {
 
   return (
     <header className="flex h-12 shrink-0 items-center gap-6 border-b px-4">
-      <span className="text-sm font-semibold tracking-tight">Project Shonku</span>
+      <span className="text-sm font-semibold tracking-tight">DocQA Agent</span>
       <nav className="flex gap-1">
         {LINKS.map((link) => {
           const active = link.href === "/" ? pathname === "/" : pathname.startsWith(link.href);

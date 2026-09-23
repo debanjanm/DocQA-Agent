@@ -15,8 +15,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Project Shonku",
-  description: "AI application platform — Document Q&A, Product Recommendations, Story Developer, Mystery Generator.",
+  title: "DocQA Agent",
+  description: "Chat with a curated knowledge base — hybrid FAISS+BM25 retrieval, cross-conversation memory.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

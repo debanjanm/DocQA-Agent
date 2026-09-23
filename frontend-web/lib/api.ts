@@ -1,4 +1,4 @@
-import type { Agent, ChatStreamEvent, Conversation, IngestResult, Kb, KbDocument, Message } from "@/lib/types";
+import type { ChatStreamEvent, Conversation, IngestResult, Kb, KbDocument, Message } from "@/lib/types";
 
 export const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:8000";
 
@@ -11,12 +11,6 @@ async function errorMessage(res: Response, fallback: string): Promise<string> {
   } catch {
     return fallback;
   }
-}
-
-export async function getAgents(): Promise<Agent[]> {
-  const res = await fetch(`${BACKEND_URL}/agents`);
-  if (!res.ok) throw new Error("Failed to load agents");
-  return res.json();
 }
 
 export async function getKbs(): Promise<Kb[]> {
@@ -107,11 +101,9 @@ export async function createConversation(
  * Streams /chat's text/event-stream response. The backend always streams —
  * there's no non-streaming mode — and frames look like:
  *   data: {"delta": "..."}\n\n
- *   data: {"product_images": [...]}\n\n
  *   data: [DONE]\n\n
  * The browser's native EventSource only supports GET, so this is a manual
- * fetch + reader port of the same parsing loop frontend/app.py does with
- * requests.iter_lines() (see main.py's event_stream()).
+ * fetch + reader port of the same parsing loop (see main.py's event_stream()).
  */
 export async function* streamChat(conversationId: number, message: string): AsyncGenerator<ChatStreamEvent> {
   const res = await fetch(`${BACKEND_URL}/chat`, {
@@ -141,8 +133,6 @@ export async function* streamChat(conversationId: number, message: string): Asyn
       const payload = JSON.parse(data);
       if (typeof payload.delta === "string") {
         yield { type: "delta", text: payload.delta };
-      } else if (Array.isArray(payload.product_images)) {
-        yield { type: "product_images", names: payload.product_images };
       }
     }
   }

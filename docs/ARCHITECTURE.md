@@ -1,0 +1,92 @@
+# Architecture
+
+A single-agent app now (see `PLAN.md`'s descope note) — one component
+diagram, one request-sequence diagram. Decision rationale and bug writeups
+live in [PLAN.md](PLAN.md)'s Done section — linked below, not duplicated.
+
+## Component diagram
+
+```mermaid
+flowchart TD
+    FW["frontend-web (Next.js)"]
+
+    subgraph Backend["FastAPI (backend/online_pipeline/main.py)"]
+        API["/chat, /conversations, /kbs"]
+    end
+
+    DocQA["docqa agent (backend/agents/docqa/)"]
+
+    subgraph Shared["Shared backend modules"]
+        Retrieval["retrieval.py (FAISS+BM25 RRF)"]
+        Memory["memory/ (Extract-Search-Update-Store, vector-only)"]
+        DB["db.py (SQLite)"]
+    end
+
+    subgraph External
+        OR[OpenRouter]
+        Chroma[(ChromaDB)]
+        FAISS[(FAISS, local files)]
+    end
+
+    FW --> API
+    API --> DocQA
+    API --> DB
+
+    DocQA --> Retrieval
+    Retrieval --> FAISS
+
+    DocQA --> Memory
+    Memory --> Chroma
+
+    DocQA --> OR
+```
+
+## Request sequence — docqa hybrid RAG + memory
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant F as frontend-web
+    participant M as main.py (/chat)
+    participant Mem as MemoryManager
+    participant A as docqa agent
+    participant R as retrieval.search()
+    participant OR as OpenRouter
+
+    U->>F: sends message
+    F->>M: POST /chat {conversation_id, message}
+    M->>M: db.append_message, load history
+    M->>Mem: get_context(message, scope)
+    Mem-->>M: "## Relevant memories..." block
+    M->>A: make_kb_agent(memory_context)
+    A->>R: search_knowledge_base(query)
+    R->>R: FAISS dense + BM25 sparse -> RRF merge -> period filter
+    R-->>A: passages tagged [Source: ...]
+    A->>OR: generate cited answer
+    OR-->>A: streamed tokens
+    A-->>F: SSE stream
+    M->>M: db.append_message (assistant)
+    M->>Mem: background thread: extract -> decide ops -> store
+```
+
+## Key decisions (why, not what — full detail in PLAN.md's Done section)
+
+- **Hybrid retrieval (FAISS + BM25 via RRF)**, not dense-only — a real
+  wrong-company regression BM25 alone would've also gotten wrong without
+  stopword filtering. See PLAN.md's "Hybrid retrieval" entry.
+- **Period-exact metadata filter** for SEC filings — dense embeddings can't
+  tell apart two quarters of near-identical MD&A boilerplate. See PLAN.md's
+  "adjacent-quarter ambiguity" entry.
+- **Memory kept vector-only (ChromaDB), no entity graph** — the app was
+  descoped to a single agent, which made cross-agent graph-expanded recall
+  moot; ChromaDB alone already covers the Extract→Search→Update→Store loop.
+  See PLAN.md's descope note.
+- **SQLite, not Postgres** — single-user demo app, no concurrent-write
+  contention at this scale. Revisit only if that stops being true.
+
+## Where the real bugs are
+
+Not restating them here — [PLAN.md](PLAN.md)'s Done section already has the
+full writeups (root cause, fix, how it was reverified) for: the BM25
+stopword regression, the memory few-shot-leak bug, and the memory
+global-vs-per-agent scoping revert.

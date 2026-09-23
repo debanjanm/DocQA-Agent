@@ -1,9 +1,3 @@
-export interface Agent {
-  id: string;
-  name: string;
-  description: string;
-}
-
 export interface Kb {
   slug: string;
   name: string;
@@ -28,9 +22,7 @@ export interface Message {
   created_at: string;
 }
 
-export type ChatStreamEvent =
-  | { type: "delta"; text: string }
-  | { type: "product_images"; names: string[] };
+export type ChatStreamEvent = { type: "delta"; text: string };
 
 export interface KbDocument {
   filename: string;

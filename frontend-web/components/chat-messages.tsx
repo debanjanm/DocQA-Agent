@@ -3,7 +3,6 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { extractProductImages, ProductImageGrid } from "@/components/product-image-grid";
 import type { Message } from "@/lib/types";
 
 function Bubble({ role, children }: { role: "user" | "assistant"; children: React.ReactNode }) {
@@ -45,21 +44,17 @@ export function ChatMessages({
 }) {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-6">
-      {messages.map((msg, i) => {
-        const { text, names } = extractProductImages(msg.content);
-        return (
-          // Messages are append-only and never reordered/deleted within a
-          // render, and the backend doesn't return a message id (see
-          // db.get_messages) — index is a safe, stable key here.
-          <Bubble key={i} role={msg.role}>
-            <MarkdownContent text={text} />
-            {msg.role === "assistant" && <ProductImageGrid names={names} />}
-          </Bubble>
-        );
-      })}
+      {messages.map((msg, i) => (
+        // Messages are append-only and never reordered/deleted within a
+        // render, and the backend doesn't return a message id (see
+        // db.get_messages) — index is a safe, stable key here.
+        <Bubble key={i} role={msg.role}>
+          <MarkdownContent text={msg.content} />
+        </Bubble>
+      ))}
       {isStreaming && (
         <Bubble role="assistant">
-          <MarkdownContent text={extractProductImages(streamingText).text || "…"} />
+          <MarkdownContent text={streamingText || "…"} />
         </Bubble>
       )}
     </div>

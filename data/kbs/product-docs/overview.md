@@ -1,14 +1,11 @@
-# Project Shonku Overview
+# DocQA Agent Overview
 
-Project Shonku is an AI application platform, not a single chatbot. The Chat
-application is the first app built on top of the platform — future apps can
-be added later without rearchitecting the core.
+DocQA Agent lets you chat with a curated knowledge base and get answers
+grounded in that content, with inline citations back to the source document.
 
 ## Core Philosophy
 
-Project Shonku should feel like Linear, VS Code, ChatGPT, Cursor, and Notion
-combined: clean, fast, and free of visual clutter. Every feature is
-intentional.
+Clean, fast, and free of visual clutter. Every feature is intentional.
 
 ## Knowledge Bases, Not Uploads
 
@@ -18,5 +15,5 @@ approved, versioned content. Users simply pick which Knowledge Base they
 want to chat with. This keeps answers grounded in trusted, reviewed content
 instead of arbitrary uploaded documents.
 
-Knowledge Base administration (creating, editing, and publishing KBs) is a
-future phase. In the MVP, KBs are seeded from local content by the team.
+Knowledge Base administration (create, upload, ingest, delete) is available
+today through the frontend's Knowledge Bases tab — no CLI needed.

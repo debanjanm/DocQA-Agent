@@ -3,30 +3,22 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
-import { AgentPicker } from "@/components/agent-picker";
 import { SourcePicker } from "@/components/source-picker";
 import { ConversationHistory } from "@/components/conversation-history";
 import { ChatMessages } from "@/components/chat-messages";
 import { ChatInput } from "@/components/chat-input";
-import { Skeleton } from "@/components/ui/skeleton";
 import {
   createConversation,
-  getAgents,
   getConversation,
   getKbs,
   getMessages,
   listConversations,
   streamChat,
 } from "@/lib/api";
-import type { Agent, Conversation, Kb, Message } from "@/lib/types";
+import type { Conversation, Kb, Message } from "@/lib/types";
 
-/** Derives {source_type, source_ref} the same way frontend/app.py's sidebar
- * branch does per agent_type — docqa needs a KB picked, the rest are fixed. */
-function deriveSource(agentType: string, kbSlug: string | null): { sourceType: string; sourceRef: string | null } {
-  if (agentType === "docqa") return { sourceType: "kb", sourceRef: kbSlug };
-  if (agentType === "recommendation") return { sourceType: "catalog", sourceRef: "fashion-500" };
-  return { sourceType: "brief", sourceRef: "freeform" };
-}
+const AGENT_TYPE = "docqa";
+const SOURCE_TYPE = "kb";
 
 export function ChatApp() {
   const router = useRouter();
@@ -34,9 +26,7 @@ export function ChatApp() {
   const searchParams = useSearchParams();
   const conversationIdParam = searchParams.get("conversation_id");
 
-  const [agents, setAgents] = useState<Agent[]>([]);
   const [kbs, setKbs] = useState<Kb[]>([]);
-  const [agentType, setAgentType] = useState<string | null>(null);
   const [kbSlug, setKbSlug] = useState<string | null>(null);
 
   const [activeConversation, setActiveConversation] = useState<Conversation | null>(null);
@@ -54,33 +44,21 @@ export function ChatApp() {
   // and is actively streaming into.
   const loadedConversationIdRef = useRef<number | null>(null);
 
-  const { sourceType, sourceRef } = deriveSource(agentType ?? "", kbSlug);
+  const sourceRef = kbSlug;
 
-  // Load agents once, default to the first one.
+  // Load KBs once (cached after first load).
   useEffect(() => {
-    getAgents()
+    getKbs()
       .then((loaded) => {
-        setAgents(loaded);
-        setAgentType((current) => current ?? loaded[0]?.id ?? null);
+        setKbs(loaded);
+        setKbSlug((current) => current ?? loaded[0]?.slug ?? null);
       })
-      .catch(() => setError("Couldn't reach the backend. Is it running on :8000?"));
+      .catch(() => setError("Couldn't load knowledge bases. Is the backend running on :8000?"));
   }, []);
-
-  // Load KBs once docqa is selected (cached after first load, like Streamlit's @st.cache_data).
-  useEffect(() => {
-    if (agentType === "docqa" && kbs.length === 0) {
-      getKbs()
-        .then((loaded) => {
-          setKbs(loaded);
-          setKbSlug((current) => current ?? loaded[0]?.slug ?? null);
-        })
-        .catch(() => setError("Couldn't load knowledge bases."));
-    }
-  }, [agentType, kbs.length]);
 
   // The conversation_id URL param is the single source of truth for the
   // active conversation — reload it (and its messages) whenever it changes,
-  // and sync the pickers to match (mirrors app.py's default_agent_type).
+  // and sync the KB picker to match.
   useEffect(() => {
     let cancelled = false;
 
@@ -106,8 +84,7 @@ export function ChatApp() {
         return;
       }
       setActiveConversation(conv);
-      setAgentType(conv.agent_type);
-      if (conv.agent_type === "docqa") setKbSlug(conv.source_ref);
+      setKbSlug(conv.source_ref);
       const msgs = await getMessages(conv.id);
       if (cancelled) return;
       setMessages(msgs);
@@ -120,22 +97,21 @@ export function ChatApp() {
     };
   }, [conversationIdParam]);
 
-  // A conversation stays locked to the agent+source it started with —
-  // switching away from it in the pickers starts a fresh chat instead of
-  // showing mismatched history.
+  // A conversation stays locked to the KB it started with — switching KBs
+  // in the picker starts a fresh chat instead of showing mismatched history.
   useEffect(() => {
     if (!activeConversation || !sourceRef) return;
-    if (activeConversation.agent_type !== agentType || activeConversation.source_ref !== sourceRef) {
+    if (activeConversation.source_ref !== sourceRef) {
       router.replace(pathname);
     }
-  }, [activeConversation, agentType, sourceRef, pathname, router]);
+  }, [activeConversation, sourceRef, pathname, router]);
 
   const refreshHistory = useCallback(() => {
-    if (!agentType || !sourceRef) return;
-    listConversations(agentType, sourceType, sourceRef)
+    if (!sourceRef) return;
+    listConversations(AGENT_TYPE, SOURCE_TYPE, sourceRef)
       .then(setConversations)
       .catch(() => setConversations([]));
-  }, [agentType, sourceType, sourceRef]);
+  }, [sourceRef]);
 
   useEffect(() => {
     refreshHistory();
@@ -150,18 +126,18 @@ export function ChatApp() {
   }
 
   async function handleNewChat() {
-    if (!agentType || !sourceRef) return;
-    const conv = await createConversation(agentType, sourceType, sourceRef);
+    if (!sourceRef) return;
+    const conv = await createConversation(AGENT_TYPE, SOURCE_TYPE, sourceRef);
     goToConversation(conv.id);
   }
 
   async function handleSend(text: string) {
-    if (!agentType || !sourceRef) return;
+    if (!sourceRef) return;
     setError(null);
 
     let conv = activeConversation;
     if (!conv) {
-      conv = await createConversation(agentType, sourceType, sourceRef);
+      conv = await createConversation(AGENT_TYPE, SOURCE_TYPE, sourceRef);
       setActiveConversation(conv);
       loadedConversationIdRef.current = conv.id;
       router.replace(`${pathname}?conversation_id=${conv.id}`, { scroll: false });
@@ -198,22 +174,15 @@ export function ChatApp() {
     refreshHistory();
   }
 
-  const pickersReady = agentType !== null && (agentType !== "docqa" || kbSlug !== null);
-
   return (
     <div className="flex h-full">
       <aside className="flex w-72 shrink-0 flex-col gap-4 border-r bg-muted/30 p-4">
-        <h1 className="text-sm font-semibold tracking-tight">Project Shonku</h1>
-        {agents.length === 0 ? (
-          <Skeleton className="h-20 w-full" />
-        ) : (
-          <AgentPicker agents={agents} value={agentType ?? agents[0].id} onChange={(id) => setAgentType(id)} />
-        )}
-        {agentType && <SourcePicker agentType={agentType} kbs={kbs} selectedKbSlug={kbSlug} onSelectKb={setKbSlug} />}
+        <h1 className="text-sm font-semibold tracking-tight">DocQA Agent</h1>
+        <SourcePicker kbs={kbs} selectedKbSlug={kbSlug} onSelectKb={setKbSlug} />
         <ConversationHistory
           conversations={conversations}
           activeConversationId={activeConversation?.id ?? null}
-          canStartNewChat={pickersReady && !!sourceRef}
+          canStartNewChat={!!sourceRef}
           onNewChat={handleNewChat}
           onSelect={goToConversation}
         />
@@ -235,7 +204,7 @@ export function ChatApp() {
           )}
           <div ref={bottomRef} />
         </div>
-        <ChatInput agentType={agentType ?? ""} disabled={!pickersReady || !sourceRef || isStreaming} onSend={handleSend} />
+        <ChatInput disabled={!sourceRef || isStreaming} onSend={handleSend} />
       </main>
     </div>
   );

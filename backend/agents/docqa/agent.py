@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 SKILLS_DIR = Path(__file__).resolve().parent / "skills"
 
-_BASE_SYSTEM_PROMPT = """You are the Project Shonku chat assistant. Answer the user's question using ONLY the
+_BASE_SYSTEM_PROMPT = """You are the DocQA Agent chat assistant. Answer the user's question using ONLY the
 `search_knowledge_base` tool's results as your source of truth for the currently selected knowledge base.
 
 Before searching, look at the conversation history. If the latest question is a follow-up that relies on

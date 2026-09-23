@@ -119,30 +119,3 @@ class MemoryUpdateResult:
             "added": len(self.added), "updated": len(self.updated),
             "deleted": len(self.deleted), "skipped": self.skipped,
         }
-
-
-@dataclass
-class GraphNode:
-    """entity_type is always "UNKNOWN" today — extraction only identifies entity
-    names, never classifies them (see pipeline.py's extraction schema). Kept as a
-    plain string, not an enum, since nothing has ever produced another value."""
-    name: str
-    entity_type: str = "UNKNOWN"
-    id: Optional[str] = None
-
-    def __post_init__(self):
-        if self.id is None:
-            self.id = str(uuid.uuid4())
-
-    @property
-    def normalized_name(self) -> str:
-        return self.name.lower().strip()
-
-
-@dataclass
-class GraphRelationship:
-    source_id: str
-    target_id: str
-    rel_type: str
-    strength: float = 1.0
-    properties: dict = field(default_factory=dict)

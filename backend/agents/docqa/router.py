@@ -40,7 +40,7 @@ _EVAL_EXAMPLES: tuple[tuple[str, str], ...] = (
     ("How many PTO days do employees get per year?", "easy"),
     ("What is the home office stipend amount?", "easy"),
     ("How many days of PTO carry over to next year?", "easy"),
-    ("What is Project Shonku?", "easy"),
+    ("What is DocQA Agent?", "easy"),
     ("What was Apple's Q1 2026 revenue?", "easy"),
     ("Which knowledge base has HR policies?", "easy"),
     ("Compare Apple and Amazon's Q1 2026 revenue growth and explain what drove the difference.", "hard"),
