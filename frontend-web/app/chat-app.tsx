@@ -15,7 +15,7 @@ import {
   listConversations,
   streamChat,
 } from "@/lib/api";
-import type { Conversation, Kb, Message } from "@/lib/types";
+import type { ChatMode, Conversation, Kb, Message } from "@/lib/types";
 
 const AGENT_TYPE = "docqa";
 const SOURCE_TYPE = "kb";
@@ -33,6 +33,7 @@ export function ChatApp() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
 
+  const [mode, setMode] = useState<ChatMode>("instant");
   const [isStreaming, setIsStreaming] = useState(false);
   const [streamingText, setStreamingText] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -152,10 +153,12 @@ export function ChatApp() {
 
     let finalText = "";
     try {
-      for await (const event of streamChat(conv.id, text)) {
+      for await (const event of streamChat(conv.id, text, mode)) {
         if (event.type === "delta") {
           finalText += event.text;
           setStreamingText(finalText);
+        } else {
+          setError(event.message);
         }
       }
     } catch {
@@ -204,7 +207,7 @@ export function ChatApp() {
           )}
           <div ref={bottomRef} />
         </div>
-        <ChatInput disabled={!sourceRef || isStreaming} onSend={handleSend} />
+        <ChatInput disabled={!sourceRef || isStreaming} mode={mode} onModeChange={setMode} onSend={handleSend} />
       </main>
     </div>
   );

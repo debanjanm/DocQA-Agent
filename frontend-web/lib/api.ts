@@ -1,4 +1,4 @@
-import type { ChatStreamEvent, Conversation, IngestResult, Kb, KbDocument, Message } from "@/lib/types";
+import type { ChatMode, ChatStreamEvent, Conversation, IngestResult, Kb, KbDocument, Message } from "@/lib/types";
 
 export const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:8000";
 
@@ -105,11 +105,15 @@ export async function createConversation(
  * The browser's native EventSource only supports GET, so this is a manual
  * fetch + reader port of the same parsing loop (see main.py's event_stream()).
  */
-export async function* streamChat(conversationId: number, message: string): AsyncGenerator<ChatStreamEvent> {
+export async function* streamChat(
+  conversationId: number,
+  message: string,
+  mode: ChatMode,
+): AsyncGenerator<ChatStreamEvent> {
   const res = await fetch(`${BACKEND_URL}/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ conversation_id: conversationId, message }),
+    body: JSON.stringify({ conversation_id: conversationId, message, mode }),
   });
   if (!res.ok || !res.body) throw new Error("Chat request failed");
 
@@ -133,6 +137,8 @@ export async function* streamChat(conversationId: number, message: string): Asyn
       const payload = JSON.parse(data);
       if (typeof payload.delta === "string") {
         yield { type: "delta", text: payload.delta };
+      } else if (typeof payload.error === "string") {
+        yield { type: "error", message: payload.error };
       }
     }
   }

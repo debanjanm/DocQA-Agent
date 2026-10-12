@@ -6,12 +6,10 @@ from pathlib import Path
 
 from deepagents import create_deep_agent
 from deepagents.backends import FilesystemBackend
-from langchain.agents.middleware import ModelRequest, ModelResponse, wrap_model_call
-from langchain_core.messages import HumanMessage
 from langchain_core.tools import tool
 from langchain_openai import ChatOpenAI
 
-from backend.agents.docqa.router import choose_model
+from backend.agents.docqa.citations import CitationLog, source_label
 from backend.config import get_router_config
 from backend.kb import list_kb_documents
 from backend.retrieval import search
@@ -35,13 +33,24 @@ reviewing the results, ask ONE concise follow-up question only if the results th
 ambiguous — e.g. they span multiple distinct companies, documents, or time periods that could each answer
 differently, and the user didn't say which. If the results clearly point to one answer, answer directly.
 
-If the knowledge base doesn't contain the answer, say so plainly instead of guessing. Each passage you get
-back is tagged `[Source: ...]` — when you state a fact from it, cite that exact source name in parentheses
-right after, e.g. "18 days (Source: pto.md)". Only ever cite a source name that appears verbatim in a
-`[Source: ...]` tag from THIS turn's tool results — never invent, guess, or reuse a source name from memory
-or a different question. If a fact has no matching source tag, don't cite one for it. Be concise and direct.
-Only use file tools to read a skill's full instructions when its description matches the task — never for
-anything else."""
+If the knowledge base doesn't contain the answer, say so plainly instead of guessing. Every passage you get
+back is numbered `[n]`. Support every fact you state with the number(s) of the passage(s) it came from, written
+right after the claim, e.g. "18 days [2]". Only use numbers that appear in THIS turn's tool results — never
+invent a number or reuse one from an earlier turn. Do not state facts that have no supporting passage. Be
+concise and direct. Only use file tools to read a skill's full instructions when its description matches the
+task — never for anything else."""
+
+# Per-mode prompt suffix and passages per search; model choice is in make_kb_agent.
+# A future deep-research mode extends these two tables.
+_MODE_PROMPTS = {
+    "instant": "Search once (twice at most), then answer concisely.",
+    "deep": (
+        "Think before answering: break the question into sub-questions, run one search per sub-question "
+        "(at least two searches for comparisons or aggregations), reconcile the results, and check that every "
+        "claim carries a [n] citation. State any conflict between passages or any gap in the knowledge base."
+    ),
+}
+_MODE_K = {"instant": 6, "deep": 10}
 
 
 def get_model(model_name: str) -> ChatOpenAI:
@@ -54,40 +63,24 @@ def get_model(model_name: str) -> ChatOpenAI:
     )
 
 
-def _latest_human_text(messages) -> str:
-    for msg in reversed(messages):
-        if isinstance(msg, HumanMessage):
-            return str(msg.content)
-        if isinstance(msg, dict) and msg.get("role") == "user":
-            return str(msg.get("content", ""))
-    return ""
-
-
-@wrap_model_call
-def route_model(request: ModelRequest, handler) -> ModelResponse:
-    """Pick easy/hard model per call based on the latest human message."""
-    message = _latest_human_text(request.state["messages"])
-    model = get_model(choose_model(message))
-    return handler(request.override(model=model))
-
-
-def make_kb_agent(kb_slug: str, memory_context: str = ""):
-    logger.info("building deep agent kb_slug=%s", kb_slug)
-    system_prompt = _BASE_SYSTEM_PROMPT + (f"\n\n{memory_context}" if memory_context else "")
+def make_kb_agent(kb_slug: str, memory_context: str = "", mode: str = "instant", citations: CitationLog | None = None):
+    logger.info("building deep agent kb_slug=%s mode=%s", kb_slug, mode)
+    citations = citations if citations is not None else CitationLog()
+    config = get_router_config()
+    model_name = config.hard_model if mode == "deep" else config.easy_model
+    system_prompt = f"{_BASE_SYSTEM_PROMPT}\n\n{_MODE_PROMPTS[mode]}" + (f"\n\n{memory_context}" if memory_context else "")
 
     @tool
     def search_knowledge_base(query: str) -> str:
         """Search the currently selected knowledge base for relevant passages."""
-        logger.info("tool search_knowledge_base called kb_slug=%s query=%r", kb_slug, query)
-        docs = search(kb_slug, query)
+        logger.info("tool search_knowledge_base called kb_slug=%s mode=%s query=%r", kb_slug, mode, query)
+        docs = search(kb_slug, query, k=_MODE_K[mode])
         if not docs:
             logger.warning("tool search_knowledge_base found nothing kb_slug=%s query=%r", kb_slug, query)
             return "No relevant passages found in this knowledge base."
-        passages = []
-        for doc in docs:
-            source = doc.metadata.get("source") or doc.metadata.get("doc_title") or "unknown"
-            passages.append(f"[Source: {source}]\n{doc.page_content}")
-        return "\n\n---\n\n".join(passages)
+        return "\n\n---\n\n".join(
+            f"[{citations.add(doc)}] ({source_label(doc)})\n{doc.page_content}" for doc in docs
+        )
 
     @tool
     def list_kb_documents_tool() -> str:
@@ -98,10 +91,9 @@ def make_kb_agent(kb_slug: str, memory_context: str = ""):
         return "\n".join(f"- {d['filename']}" for d in docs)
 
     return create_deep_agent(
-        model=get_model(get_router_config().easy_model),  # default; route_model overrides per call
+        model=get_model(model_name),
         tools=[search_knowledge_base, list_kb_documents_tool],
         system_prompt=system_prompt,
-        middleware=[route_model],
         backend=FilesystemBackend(root_dir=str(SKILLS_DIR)),
         skills=["/"],
     )

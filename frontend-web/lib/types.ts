@@ -22,7 +22,9 @@ export interface Message {
   created_at: string;
 }
 
-export type ChatStreamEvent = { type: "delta"; text: string };
+export type ChatMode = "instant" | "deep";
+
+export type ChatStreamEvent = { type: "delta"; text: string } | { type: "error"; message: string };
 
 export interface KbDocument {
   filename: string;

@@ -6,6 +6,7 @@ import logging
 import threading
 import time
 from pathlib import Path
+from typing import Literal
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, HTTPException, UploadFile
@@ -18,6 +19,8 @@ load_dotenv(Path(__file__).resolve().parent.parent.parent / ".env")
 
 from backend import db  # noqa: E402
 from backend.agents.docqa.agent import make_kb_agent  # noqa: E402
+from backend.agents.docqa.citations import CitationLog  # noqa: E402
+from backend.agents.docqa.errors import friendly_error  # noqa: E402
 from backend.kb import (  # noqa: E402
     create_kb, delete_kb, delete_kb_document, get_kb,
     list_kb_documents, list_knowledge_bases, save_kb_document,
@@ -54,6 +57,7 @@ app.add_middleware(
 class ChatRequest(BaseModel):
     conversation_id: int
     message: str
+    mode: Literal["instant", "deep"] = "instant"
 
 
 class CreateConversationRequest(BaseModel):
@@ -190,8 +194,8 @@ def chat(req: ChatRequest):
     source_ref = conversation["source_ref"]
 
     logger.info(
-        "chat request conversation_id=%d agent_type=%s source_type=%s source_ref=%s message_len=%d",
-        req.conversation_id, agent_type, source_type, source_ref, len(req.message),
+        "chat request conversation_id=%d agent_type=%s source_type=%s source_ref=%s mode=%s message_len=%d",
+        req.conversation_id, agent_type, source_type, source_ref, req.mode, len(req.message),
     )
 
     db.append_message(req.conversation_id, "user", req.message)
@@ -203,13 +207,14 @@ def chat(req: ChatRequest):
 
     if agent_type != "docqa":
         raise HTTPException(status_code=400, detail=f"Unknown agent_type: {agent_type}")
-    agent = make_kb_agent(source_ref, memory_context=memory_context)
+    citations = CitationLog()
 
     def event_stream():
         start = time.monotonic()
         chunk_count = 0
         parts: list[str] = []
         try:
+            agent = make_kb_agent(source_ref, memory_context=memory_context, mode=req.mode, citations=citations)
             for chunk, _metadata in agent.stream({"messages": messages}, stream_mode="messages"):
                 if not isinstance(chunk, AIMessageChunk):
                     continue
@@ -220,6 +225,10 @@ def chat(req: ChatRequest):
                     chunk_count += 1
                     parts.append(text)
                     yield f"data: {json.dumps({'delta': text})}\n\n"
+            footer = citations.footer("".join(parts))
+            if footer:
+                parts.append(footer)
+                yield f"data: {json.dumps({'delta': footer})}\n\n"
             full_text = "".join(parts)
             if full_text:
                 db.append_message(req.conversation_id, "assistant", full_text)
@@ -233,8 +242,9 @@ def chat(req: ChatRequest):
                 "chat response conversation_id=%d agent_type=%s chunks=%d chars=%d duration=%.2fs",
                 req.conversation_id, agent_type, chunk_count, len(full_text), time.monotonic() - start,
             )
-        except Exception:
+        except Exception as exc:
             logger.exception("chat stream failed conversation_id=%d agent_type=%s", req.conversation_id, agent_type)
+            yield f"data: {json.dumps({'error': friendly_error(exc, source_ref)})}\n\n"
         yield "data: [DONE]\n\n"
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
