@@ -7,6 +7,7 @@ writer and the reader can never disagree.
 
 import logging
 import re
+import threading
 import time
 
 from langchain_community.vectorstores import FAISS
@@ -20,6 +21,7 @@ RRF_K = 60  # standard Reciprocal Rank Fusion constant
 
 _loaded_indexes: dict[str, FAISS] = {}
 _loaded_bm25: dict[str, dict | None] = {}
+_load_lock = threading.Lock()  # parallel tool calls hit a cold cache together; load each index once
 
 
 # Adjacent-quarter fix: dense embeddings can't reliably tell apart two
@@ -51,20 +53,22 @@ def _filter_by_period(docs: list[Document], year: int, quarter: int) -> list[Doc
 
 
 def load_bm25_or_none(kb_slug: str) -> dict | None:
-    if kb_slug not in _loaded_bm25:
-        _loaded_bm25[kb_slug] = read_bm25_or_none(kb_slug)
-        logger.debug("loaded bm25 index kb_slug=%s present=%s", kb_slug, _loaded_bm25[kb_slug] is not None)
-    return _loaded_bm25[kb_slug]
+    with _load_lock:
+        if kb_slug not in _loaded_bm25:
+            _loaded_bm25[kb_slug] = read_bm25_or_none(kb_slug)
+            logger.debug("loaded bm25 index kb_slug=%s present=%s", kb_slug, _loaded_bm25[kb_slug] is not None)
+        return _loaded_bm25[kb_slug]
 
 
 def load_index(kb_slug: str) -> FAISS:
-    if kb_slug not in _loaded_indexes:
-        index = load_index_or_none(kb_slug)
-        if index is None:
-            logger.error("no FAISS index for kb_slug=%s", kb_slug)
-            raise FileNotFoundError(f"No FAISS index for KB '{kb_slug}'. Run `scripts/run_etl.sh load --kb {kb_slug}` first.")
-        _loaded_indexes[kb_slug] = index
-    return _loaded_indexes[kb_slug]
+    with _load_lock:
+        if kb_slug not in _loaded_indexes:
+            index = load_index_or_none(kb_slug)
+            if index is None:
+                logger.error("no FAISS index for kb_slug=%s", kb_slug)
+                raise FileNotFoundError(f"No FAISS index for KB '{kb_slug}'. Run `scripts/run_etl.sh load --kb {kb_slug}` first.")
+            _loaded_indexes[kb_slug] = index
+        return _loaded_indexes[kb_slug]
 
 
 def _rrf_merge(ranked_lists: list[list[Document]], k: int) -> list[Document]:
