@@ -16,11 +16,11 @@ the top-k), not exact section — ingestion re-chunks freely by character
 count, so section-level ground truth doesn't survive that process anyway.
 
 Run:
-    python -m backend.evals.eval_retrieval --fetch
+    python -m evals.ragbench --fetch
         # downloads a slice of open_ragbench, builds data/kbs/ragbench-eval/
     scripts/run_etl.sh load --kb ragbench-eval
         # normal ingest — builds the FAISS+BM25 index like any other KB
-    python -m backend.evals.eval_retrieval --run
+    python -m evals.ragbench --run
         # scores backend.knowledge.retrieval.search() against the ground truth
 """
 
@@ -35,7 +35,7 @@ from backend.knowledge.retrieval import search
 
 logger = logging.getLogger(__name__)
 
-ROOT = Path(__file__).resolve().parent.parent.parent
+ROOT = Path(__file__).resolve().parent.parent
 DOWNLOAD_DIR = ROOT / "data" / "raw" / "ragbench_download"
 EVAL_QUERIES_PATH = ROOT / "data" / "raw" / "ragbench_eval_queries.json"
 EVAL_REPORT_PATH = ROOT / "data" / "raw" / "ragbench_eval_report.json"
