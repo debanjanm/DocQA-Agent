@@ -34,16 +34,16 @@ design decisions and why: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 ```bash
 scripts/run_backend.sh      # creates .venv + installs deps; needs a repo-root .env with OPENROUTER_API_KEY (API on :8000)
 scripts/run_frontend.sh     # Streamlit UI (UI on :8501)
-scripts/run_pipeline.sh     # data pipelines: sec | arxiv | ingest — run with no args for usage
+scripts/run_etl.sh          # ETL: extract (sec | arxiv) | transform | load — run with no args for usage
 ```
 
-Each script is idempotent: deps reinstall only when `requirements.txt` /
-`package-lock.json` change. Manual equivalent:
+Each script is idempotent: deps reinstall only when `requirements.txt` or
+`etl/requirements.txt` change. Manual equivalent:
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
 # create .env in the repo root with OPENROUTER_API_KEY (variables listed in .env.example)
-python -m backend.data_pipeline.ingest              # build/update FAISS indexes from data/kbs
+scripts/run_etl.sh load              # build/update FAISS indexes from data/kbs
 uvicorn backend.api.main:app --reload      # backend on :8000
 streamlit run frontend/app.py                          # frontend on :8501
 ```
@@ -51,9 +51,9 @@ streamlit run frontend/app.py                          # frontend on :8501
 ## Ingestion (offline pipeline)
 
 ```bash
-python -m backend.data_pipeline.ingest                     # all KBs, incremental (skips unchanged files)
-python -m backend.data_pipeline.ingest --kb hr-policies     # just one KB (repeatable: --kb a --kb b)
-python -m backend.data_pipeline.ingest --rebuild            # wipe + fully re-embed the selected KB(s)
+scripts/run_etl.sh load                     # all KBs, incremental (skips unchanged files)
+scripts/run_etl.sh load --kb hr-policies     # just one KB (repeatable: --kb a --kb b)
+scripts/run_etl.sh load --rebuild            # wipe + fully re-embed the selected KB(s)
 ```
 
 Re-embeds only new/changed files (tracked via content hash in
@@ -65,48 +65,54 @@ predates hybrid search.
 
 Supported source file types: `.md`, `.txt`, `.pdf`, `.docx`.
 
-### Data pipelines (one per source)
+### ETL: Extract → Transform → Load
 
-Each source has its own pipeline; they share only a small helper
-(`data_pipeline/common.py`: retrying HTTP session, atomic writes, resume
-ledger, metadata sidecars). Every pipeline retries with backoff, resumes on
-rerun (`download_manifest.json`), never leaves partial files, and writes a
-`<doc>.meta.json` sidecar (source URL, period, ...) that ingestion merges
-into chunk metadata so citations can link back to the original. `--kb <slug>`
-writes straight into that KB's folder (created if missing); ingest is still a
-separate step.
+Full guide — sources, every option, output files, resume behaviour, troubleshooting:
+[docs/ETL.md](docs/ETL.md). Short version below.
+
+The ETL lives in its own top-level package, `etl/`, separate from the `backend/`
+that serves chat. Three stages: **extract** raw files into `data/raw/<source>/` →
+**transform** parses and cleans them into Markdown in `data/kbs/<slug>/` → **load**
+builds the search index (split by section). Extractors share only a small helper
+(`etl/common.py`: retrying HTTP session, atomic writes, resume ledger, metadata
+sidecars); they retry with backoff, resume on rerun, never leave partial files, and
+write a `<doc>.meta.json` sidecar (source URL, period, ...) that travels into chunk
+metadata so citations can link back to the original.
 
 #### SEC filings
 
 ```bash
 export SEC_EDGAR_CONTACT_EMAIL=you@example.com   # required by SEC EDGAR
-python -m backend.data_pipeline.download_sec --tickers AAPL,MSFT --forms 10-Q,10-K \
-    --start-year 2025 --end-year 2026 --kb sec-filings
-python -m backend.data_pipeline.ingest --kb sec-filings
+scripts/run_etl.sh extract sec --tickers AAPL,MSFT --forms 10-Q,10-K \
+    --start-year 2025 --end-year 2026                     # raw HTML -> data/raw/sec/
+scripts/run_etl.sh transform --src data/raw/sec --kb sec-10q    # clean Markdown -> data/kbs/sec-10q/
+scripts/run_etl.sh load --kb sec-10q                   # search index
 ```
 
-Tickers resolve to CIKs automatically. Filings convert to PDF via headless
-Chrome when installed (page numbers in citations); otherwise the cleaned
-text is saved as `.txt`. Files are named `<YYYY> Q<N> <TICKER>` for 10-Qs
+Tickers resolve to CIKs automatically. The downloader only fetches and stores the
+original HTML; the `kb` stage turns it into Markdown with the Part/Item outline as
+headings. Citations for these filings show the file and section (SEC HTML has no
+real pages). Files are named `<YYYY> Q<N> <TICKER>` for 10-Qs
 (calendar quarter of the period end — not the company's fiscal quarter),
 which the exact-period retrieval filter relies on.
 
 #### arXiv papers
 
 ```bash
-python -m backend.data_pipeline.download_arxiv --topic "retrieval augmented generation" --count 10 --kb papers
+scripts/run_etl.sh extract arxiv --topic "retrieval augmented generation" --count 10   # raw -> data/raw/arxiv/<topic>/
+scripts/run_etl.sh transform --src data/raw/arxiv/retrieval_augmented_generation --kb papers
+scripts/run_etl.sh load --kb papers
 ```
 
-Searches arXiv by topic, saves each paper as plain text (full-text HTML
-stripped) or, if no full-text HTML exists, the validated PDF. Without
-`--kb`, output goes to `data/raw/arxiv/<topic>/` (scratch, gitignored).
+Searches arXiv by topic and saves each paper's full-text HTML (or, if none exists, the
+validated PDF) under `data/raw/` (scratch, gitignored); the `kb` stage cleans it.
 
 ### Evaluating retrieval quality
 
 ```bash
-python -m backend.data_pipeline.eval_retrieval --fetch   # builds data/kbs/ragbench-eval/
-python -m backend.data_pipeline.ingest --kb ragbench-eval
-python -m backend.data_pipeline.eval_retrieval --run      # Recall@k + MRR against ground truth
+python -m backend.evals.eval_retrieval --fetch   # builds data/kbs/ragbench-eval/
+scripts/run_etl.sh load --kb ragbench-eval
+python -m backend.evals.eval_retrieval --run      # Recall@k + MRR against ground truth
 ```
 
 Scores `backend.knowledge.retrieval.search()` against Vectara's `open_ragbench` benchmark
@@ -153,7 +159,9 @@ Or by hand:
    description: What this KB covers.
    ```
 2. Drop source files (`.md`/`.txt`/`.pdf`/`.docx`) into `data/kbs/<slug>/`.
-3. Run `python -m backend.data_pipeline.ingest --kb <slug>`.
+3. Run `scripts/run_etl.sh load --kb <slug>`.
+
+To build a KB from downloaded web data, use the ETL stages above.
 
 No code changes or backend restart needed — `/kbs` picks up new KBs live
 either way.
@@ -161,39 +169,48 @@ either way.
 ## Project structure
 
 ```
-backend/
+backend/                    # serves chat; imports etl, never the reverse
   core/
     config.py             # easy/hard model names (instant -> easy, deep -> hard)
     logging_config.py     # logging setup
     db.py                 # SQLite conversation/message persistence
   knowledge/
-    kb.py                 # KB registry, scans data/kbs/*/kb.yaml, KB CRUD
-    retrieval.py          # hybrid FAISS+BM25 search (RRF merge), local embeddings
-  memory/                    # long-term memory (Extract->Search->Update->Store, vector-only)
+    retrieval.py          # query-time hybrid search: period filter, RRF merge, index cache
+  memory/                    # long-term memory (extract + similarity replace, vector-only)
     manager.py                  # orchestrator, called from main.py before/after each chat turn
     chroma_store.py               # vector store (local embeddings, data/chroma/)
-    pipeline.py                     # extraction + update-decision LLM calls, synthesis
+    pipeline.py                     # fact-extraction LLM call + context synthesis
     models.py                         # Memory / MemoryScope / ExtractedFact / etc.
   agents/docqa/
     agent.py              # deepagents agent + KB retrieval tool
     citations.py           # per-turn [n] numbering + verified Sources footer
     skills/sec-filing-periods/  # deepagents Agent Skill for cross-quarter comparisons
-  data_pipeline/
-    loaders.py               # file-type -> document loader dispatch
-    ingest.py                  # incremental ingestion CLI
-    common.py                    # shared by the pipelines: retry session, atomic write, manifest, sidecar
-    download_sec.py              # SEC EDGAR pipeline (ticker->filings->PDF/text, resumable)
-    download_arxiv.py            # arXiv pipeline (HTML->text, PDF fallback, resumable)
-    eval_retrieval.py            # Recall@k/MRR eval against open_ragbench
+  evals/
+    eval_retrieval.py      # Recall@k/MRR eval against open_ragbench (parked)
   api/
     main.py   # FastAPI app: /kbs (+ CRUD: create/delete a KB, list/upload/delete
-               # its documents, trigger ingest), /conversations, /chat
+               # its documents, trigger load), /conversations, /chat
+etl/                        # Extract -> Transform -> Load; imports nothing from backend
+  extract/
+    download_sec.py        # SEC EDGAR -> raw HTML in data/raw/sec/ (resumable)
+    download_arxiv.py      # arXiv -> raw HTML (PDF fallback) in data/raw/arxiv/<topic>/
+  transform/
+    parse.py               # raw HTML/PDF -> clean Markdown (tables, SEC headings, page markers)
+    build_kb.py            # data/raw/<source>/ -> data/kbs/<slug>/*.md + sidecars
+  load/
+    loaders.py             # file-type -> document loader dispatch
+    ingest.py              # splits Markdown by section, embeds, builds FAISS + BM25
+  kb.py  paths.py  embeddings.py  index_store.py   # contracts shared with the backend
+  common.py  logging_config.py  requirements.txt
 frontend/
   app.py          # Streamlit UI: Chat (KB picker, Instant/Deep) + Knowledge Bases admin
 docs/
   PLAN.md          # roadmap: done / next / production-readiness phases
   CHANGELOG.md     # terse per-commit index, points back into PLAN.md for detail
   ARCHITECTURE.md  # component + sequence diagrams, key decisions
+  ETL.md  # SEC/arXiv download, ingest, retrieval eval: how to run, outputs, troubleshooting
+  SEC.md           # what SEC filing data is (hierarchy, sections), what we keep, known limits
+  ARXIV.md         # what arXiv data is (IDs, categories, versions, formats), what we keep, known limits
 tests/
   test_retrieval.py, test_db.py, memory/  # pytest, mocked LLM calls, no network
 data/

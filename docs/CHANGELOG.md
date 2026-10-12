@@ -8,6 +8,19 @@ verified live) stays in [PLAN.md](PLAN.md) — this file is the terse index.
 ## [Unreleased]
 
 ### Added
+- `etl/` package (Extract → Transform → Load) split out of `backend/data_pipeline/`: `etl/extract/`,
+  `etl/transform/`, `etl/load/`, importing nothing from `backend/` (guard test). Contracts both
+  sides share (`etl/kb.py`, `paths.py`, `embeddings.py`, `index_store.py`) moved into it; the
+  backend's `retrieval.py` is query-time only. `scripts/run_pipeline.sh` → `scripts/run_etl.sh
+  extract|transform|load`; `docs/DATA_PIPELINES.md` → `docs/ETL.md`; `etl/requirements.txt` split
+  out; `eval_retrieval.py` parked in `backend/evals/`. No index rebuild needed
+- KB stage (`build_kb.py` + `parse.py`, `scripts/run_pipeline.sh kb`): parses raw HTML/PDF into clean
+  Markdown (tables, SEC Part/Item headings, arXiv page chrome and duplicated formulas removed, PDF
+  page markers) inside a KB folder. Downloaders now only fetch raw files into `data/raw/<source>/`
+  (the `--kb` option is gone). Ingest splits Markdown by heading and page; chunks carry `section`,
+  and citations show it. Existing KBs need `ingest --rebuild`. Adds `beautifulsoup4`, `markdownify`, `lxml`
+- `docs/DATA_PIPELINES.md`: guide to the data pipelines (SEC, arXiv, ingest, eval); `docs/SEC.md` and
+  `docs/ARXIV.md`: how SEC / arXiv data is structured and what we keep
 - Chat failures show a readable message instead of an empty answer (`backend/agents/docqa/errors.py`,
   `error` event in the `/chat` stream, handled by both frontends): KB not indexed, missing/rejected
   API key, out of credits, network, anything else
@@ -22,6 +35,9 @@ verified live) stays in [PLAN.md](PLAN.md) — this file is the terse index.
   backend without it)
 
 ### Changed
+- SEC pipeline is fetch-and-store only: saves the original filing HTML, no Chrome/PDF/text
+  conversion (ingest gained an `.htm`/`.html` loader). Citations for SEC filings no longer carry
+  page numbers. Filings downloaded as PDFs earlier still ingest as before
 - Grouped the loose `backend/` modules: `config.py`, `logging_config.py`, `db.py` → `backend/core/`;
   `kb.py`, `retrieval.py` → `backend/knowledge/`
 - Renamed `backend/online_pipeline` → `backend/api`, `backend/offline_pipeline` →
