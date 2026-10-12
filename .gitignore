@@ -10,3 +10,7 @@ venv/
 *.pdf
 *.jpg
 data/
+.DS_Store
+.pytest_cache/
+.agents/
+.claude/

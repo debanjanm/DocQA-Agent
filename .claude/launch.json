@@ -2,7 +2,7 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "shonku-web",
+      "name": "docqa-web",
       "runtimeExecutable": "npm",
       "runtimeArgs": ["--prefix", "frontend-web", "run", "dev"],
       "port": 3000

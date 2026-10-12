@@ -1,9 +1,8 @@
-"""Memory pipeline: extract facts, decide ADD/UPDATE/DELETE/SKIP, format for
-injection. Ported from AIF-Remembrane's pipeline/{extractor,updater,
-synthesizer}.py, collapsed into one file — a multi-stage LLM pipeline kept
-in one module rather than one-file-per-stage. Uses the same sync
-langchain_openai.ChatOpenAI client backend/agents/docqa/agent.py already
-uses for OpenRouter, called directly instead of through create_deep_agent.
+"""Memory pipeline: extract facts from a turn, format recalled memories for
+injection. Ported from AIF-Remembrane's pipeline/{extractor,synthesizer}.py
+(its LLM update-decision stage was dropped — see MemoryManager's similarity
+replace). Uses the same sync ChatOpenAI client the docqa agent uses for
+OpenRouter, called directly instead of through create_deep_agent.
 """
 
 import json
@@ -13,7 +12,7 @@ from datetime import datetime
 
 from langchain_openai import ChatOpenAI
 
-from backend.memory.models import ExtractedFact, MemoryOperation, MemoryScope, MemoryType, OperationType, ScoredMemory
+from backend.memory.models import ExtractedFact, MemoryScope, ScoredMemory
 
 logger = logging.getLogger(__name__)
 
@@ -47,13 +46,14 @@ in future conversations.
 
 Rules:
 - Only extract facts with lasting relevance (skip pleasantries, filler, or one-time requests)
+- Only record facts about the USER as a person: name, role, expertise, preferences, goals, constraints.
+  NEVER record what a knowledge base or document contains, what the assistant said or can do, or what the
+  user asked about in this conversation — a question is not a fact about the user.
 - Write each fact as a concise, standalone third-person statement about the user
   (e.g. "The user prefers Python over Java" not "I like Python")
 - IMPORTANT: If the user corrects or updates previously stated information (e.g. "actually my name is X",
   "I meant Y", "I misspelled — it's Z"), extract the CORRECTED fact. Corrections are high-value facts.
-- For each fact, identify named entities (people, places, topics, tools)
 - Assign confidence: 1.0 = stated explicitly, 0.8 = strongly implied, 0.6 = inferred
-- Classify memory_type: "user" (preferences/bio), "agent" (agent context), "run" (session-only)
 - If the conversation has no memorable facts (e.g. it's just a greeting, or the user asked what you
   know about them and nothing new was actually said), return an EMPTY facts list. Do not invent a fact
   just to have something to return.
@@ -63,9 +63,7 @@ Return ONLY valid JSON in this exact schema:
   "facts": [
     {
       "content": "<fact as a statement>",
-      "entities": ["<entity1>", "<entity2>"],
-      "confidence": <0.0 to 1.0>,
-      "memory_type": "user" | "agent" | "run"
+      "confidence": <0.0 to 1.0>
     }
   ]
 }
@@ -84,10 +82,10 @@ User: Yes, PostgreSQL mostly. I hate dealing with ORMs though.
 
 Example 1 — output:
 {"facts": [
-  {"content": "The user is a backend engineer at a startup in Berlin.", "entities": ["Berlin", "backend engineer", "startup"], "confidence": 1.0, "memory_type": "user"},
-  {"content": "The user primarily works with Python and FastAPI.", "entities": ["Python", "FastAPI"], "confidence": 1.0, "memory_type": "user"},
-  {"content": "The user uses PostgreSQL as their primary database.", "entities": ["PostgreSQL"], "confidence": 1.0, "memory_type": "user"},
-  {"content": "The user dislikes working with ORMs.", "entities": ["ORMs"], "confidence": 1.0, "memory_type": "user"}
+  {"content": "The user is a backend engineer at a startup in Berlin.", "confidence": 1.0},
+  {"content": "The user primarily works with Python and FastAPI.", "confidence": 1.0},
+  {"content": "The user uses PostgreSQL as their primary database.", "confidence": 1.0},
+  {"content": "The user dislikes working with ORMs.", "confidence": 1.0}
 ]}
 
 Example 2 — input:
@@ -97,7 +95,7 @@ Assistant: No problem, Sarah Connor!
 
 Example 2 — output:
 {"facts": [
-  {"content": "The user's name is Sarah Connor.", "entities": ["Sarah Connor"], "confidence": 1.0, "memory_type": "user"}
+  {"content": "The user's name is Sarah Connor.", "confidence": 1.0}
 ]}
 """
 
@@ -137,9 +135,7 @@ def extract_facts(user_message: str, assistant_message: str, scope: MemoryScope)
                 continue
             facts.append(ExtractedFact(
                 content=content,
-                entities=item.get("entities", []),
                 confidence=float(item.get("confidence", 1.0)),
-                memory_type=MemoryType(item.get("memory_type", "user")),
             ))
         except (KeyError, ValueError):
             continue
@@ -147,82 +143,10 @@ def extract_facts(user_message: str, assistant_message: str, scope: MemoryScope)
     return facts
 
 
-_UPDATE_SYSTEM_PROMPT = """You are a memory management system for an AI agent.
-
-Given a list of NEW FACTS extracted from a conversation and a list of EXISTING MEMORIES
-that are related to those facts, determine what to do with each new fact.
-
-For each new fact, choose exactly one action:
-- ADD: This is genuinely new information — no existing memory covers it
-- UPDATE: An existing memory covers the same topic but needs to be corrected or expanded
-  (provide the merged/improved content)
-- DELETE: This fact directly contradicts an existing memory which should now be removed
-  (the new fact itself will be added as a replacement)
-- SKIP: The existing memories already capture this fact — no action needed
-
-Rules:
-- Avoid redundant memories; prefer UPDATE/SKIP over ADD when possible
-- When updating, write the merged content as a complete, standalone sentence
-- Only mark DELETE when the new fact clearly contradicts a specific existing memory
-
-Return ONLY valid JSON:
-{
-  "operations": [
-    {
-      "fact_index": <int>,
-      "action": "ADD" | "UPDATE" | "DELETE" | "SKIP",
-      "target_memory_id": "<id of existing memory to update/delete, or null>",
-      "merged_content": "<improved content for UPDATE, or null>"
-    }
-  ]
-}
-"""
-
-
-def compute_operations(new_facts: list[ExtractedFact], existing_memories: list[ScoredMemory]) -> list[MemoryOperation]:
-    if not new_facts:
-        return []
-    if not existing_memories:
-        return [MemoryOperation(action=OperationType.ADD, fact=fact) for fact in new_facts]
-
-    facts_text = "\n".join(f"[{i}] {fact.content}" for i, fact in enumerate(new_facts))
-    existing_text = "\n".join(f"[id={sm.memory.id}] {sm.memory.content}" for sm in existing_memories)
-    llm_messages = [
-        {"role": "system", "content": _UPDATE_SYSTEM_PROMPT},
-        {"role": "user", "content": (
-            f"NEW FACTS:\n{facts_text}\n\nEXISTING MEMORIES:\n{existing_text}\n\n"
-            "Determine the operation for each new fact."
-        )},
-    ]
-    try:
-        result = _complete_json(llm_messages, temperature=0.0)
-        raw_ops = result.get("operations", [])
-    except Exception as e:
-        logger.warning("memory update decision failed, defaulting to ADD error=%s", e)
-        return [MemoryOperation(action=OperationType.ADD, fact=fact) for fact in new_facts]
-
-    operations: list[MemoryOperation] = []
-    covered_indices: set[int] = set()
-    for op in raw_ops:
-        try:
-            idx = int(op["fact_index"])
-            if idx >= len(new_facts):
-                continue
-            operations.append(MemoryOperation(
-                action=OperationType(op["action"]), fact=new_facts[idx],
-                target_id=op.get("target_memory_id"), merged_content=op.get("merged_content"),
-            ))
-            covered_indices.add(idx)
-        except (KeyError, ValueError):
-            continue
-
-    for i, fact in enumerate(new_facts):
-        if i not in covered_indices:
-            operations.append(MemoryOperation(action=OperationType.ADD, fact=fact))
-    return operations
-
-
-_CONTEXT_HEADER = "## Relevant memories about this user\n"
+_CONTEXT_HEADER = (
+    "## Background about this user (personal context only — never a source for answers; "
+    "always answer from the knowledge base search)\n"
+)
 
 
 def synthesize(scored_memories: list[ScoredMemory], max_memories: int = 10, min_score: float = 0.4) -> str:

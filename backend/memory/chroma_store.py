@@ -16,7 +16,7 @@ from chromadb import Collection
 from chromadb.api.types import Documents, Embeddings, Where
 from chromadb.utils.embedding_functions import EmbeddingFunction
 
-from backend.memory.models import Memory, MemoryMetadata, MemoryScope, MemoryType, ScoredMemory
+from backend.memory.models import Memory, MemoryMetadata, MemoryScope, ScoredMemory
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +43,6 @@ def _doc_to_memory(id: str, document: str, metadata: dict, embedding: Optional[l
     )
     meta = MemoryMetadata(
         scope=scope,
-        memory_type=MemoryType(metadata.get("memory_type", MemoryType.USER.value)),
         confidence=float(metadata.get("confidence", 1.0)),
     )
     return Memory(id=id, content=document, metadata=meta, embedding=embedding)
@@ -109,25 +108,3 @@ class ChromaMemoryStore:
             similarity = 1.0 - (dist / 2.0)  # cosine distance 0-2 -> similarity 0-1
             scored.append(ScoredMemory(memory=_doc_to_memory(mid, doc, meta), score=similarity))
         return sorted(scored, key=lambda x: x.score, reverse=True)
-
-    def get_by_id(self, memory_id: str) -> Optional[Memory]:
-        results = self._collection.get(ids=[memory_id], include=["documents", "metadatas"])
-        if not results["ids"]:
-            return None
-        return _doc_to_memory(results["ids"][0], results["documents"][0], results["metadatas"][0])
-
-    def get_all(self, scope: MemoryScope) -> list[Memory]:
-        results = self._collection.get(where=_build_where(scope), include=["documents", "metadatas"])
-        return [_doc_to_memory(mid, doc, meta) for mid, doc, meta in
-                zip(results["ids"], results["documents"], results["metadatas"])]
-
-    def delete(self, memory_ids: list[str]) -> None:
-        if memory_ids:
-            self._collection.delete(ids=memory_ids)
-
-    def delete_all(self, scope: MemoryScope) -> int:
-        results = self._collection.get(where=_build_where(scope), include=[])
-        ids = results["ids"]
-        if ids:
-            self._collection.delete(ids=ids)
-        return len(ids)

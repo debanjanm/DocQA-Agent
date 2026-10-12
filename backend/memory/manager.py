@@ -1,16 +1,24 @@
-"""MemoryManager — orchestrates Extract -> Search -> Update -> Store on
-ChromaDB (vectors). Sync port of AIF-Remembrane's memory/manager.py
-(vector half only — no entity graph).
+"""MemoryManager — Extract -> Store on ChromaDB (vectors). Minimal on purpose:
+one LLM call per turn (fact extraction); a new fact that is near-identical to
+an existing memory replaces it (newest wins, which also handles "actually my
+name is X" corrections) instead of a second LLM call deciding ADD/UPDATE/
+DELETE. Sync port of AIF-Remembrane's memory/manager.py, vector half only.
 """
 
 import logging
+from datetime import datetime
 
 from backend.memory import pipeline
 from backend.memory.chroma_store import ChromaMemoryStore
-from backend.memory.models import Memory, MemoryScope, MemoryUpdateResult, OperationType, ScoredMemory
+from backend.memory.models import Memory, MemoryScope, MemoryUpdateResult, ScoredMemory
 from backend.retrieval import get_embeddings
 
 logger = logging.getLogger(__name__)
+
+# ScoredMemory.score = (1 + cosine) / 2; 0.9 ~ cosine 0.8 — same-statement
+# rewordings/corrections clear it, merely related facts ("likes tea" vs
+# "likes coffee") don't.
+DEDUPE_THRESHOLD = 0.9
 
 
 class MemoryManager:
@@ -18,98 +26,36 @@ class MemoryManager:
         self._vector = vector_store
 
     def add(self, user_message: str, assistant_message: str, scope: MemoryScope) -> MemoryUpdateResult:
-        """Full pipeline: Extract -> Search -> Update/Delete -> Store."""
+        """Extract facts from one exchange, then replace-or-add each."""
         facts = pipeline.extract_facts(user_message, assistant_message, scope)
+        result = MemoryUpdateResult()
         if not facts:
-            return MemoryUpdateResult()
+            return result
 
-        combined_query = " ".join(fact.content for fact in facts)
-        existing_memories = self._search(combined_query, scope, top_k=20)
-
-        operations = pipeline.compute_operations(facts, existing_memories)
-        self._embed_operations(operations)
-        return self._apply_operations(operations, scope)
-
-    def search(self, query: str, scope: MemoryScope, top_k: int = 10) -> list[ScoredMemory]:
-        return self._search(query, scope, top_k=top_k)
+        embeddings = get_embeddings().embed_documents([f.content for f in facts])
+        for fact, embedding in zip(facts, embeddings):
+            nearest = self._vector.search(embedding, scope, top_k=1)
+            if nearest and nearest[0].score >= DEDUPE_THRESHOLD:
+                memory = nearest[0].memory
+                memory.content = fact.content
+                memory.metadata.confidence = fact.confidence
+                memory.metadata.updated_at = datetime.utcnow()
+                result.updated.append(memory.id)
+            else:
+                memory = Memory.new(fact.content, scope, fact.confidence)
+                result.added.append(memory.id)
+            memory.embedding = embedding
+            self._vector.upsert([memory])
+        return result
 
     def get_context(self, query: str, scope: MemoryScope, top_k: int = 8) -> str:
         """Formatted memory context for system-prompt injection. Never raises —
         a Chroma hiccup degrades to no memory recall instead of breaking the
         chat request."""
         try:
-            memories = self._search(query, scope, top_k=top_k)
+            query_embedding = get_embeddings().embed_query(query)
+            memories: list[ScoredMemory] = self._vector.search(query_embedding, scope, top_k=top_k)
             return pipeline.synthesize(memories)
         except Exception as e:
             logger.warning("memory context fetch failed, continuing without it error=%s", e)
             return ""
-
-    def get_all(self, scope: MemoryScope) -> list[Memory]:
-        return self._vector.get_all(scope)
-
-    def delete_all(self, scope: MemoryScope) -> int:
-        return self._vector.delete_all(scope)
-
-    # ── internal ──────────────────────────────────────────────────────────
-
-    def _search(self, query: str, scope: MemoryScope, top_k: int) -> list[ScoredMemory]:
-        query_embedding = get_embeddings().embed_query(query)
-        return self._vector.search(query_embedding, scope, top_k=top_k)
-
-    def _embed_operations(self, operations: list) -> None:
-        contents, indices = [], []
-        for i, op in enumerate(operations):
-            if op.action in (OperationType.ADD, OperationType.UPDATE):
-                contents.append(op.merged_content or op.fact.content)
-                indices.append(i)
-        if not contents:
-            return
-        try:
-            embeddings = get_embeddings().embed_documents(contents)
-            for idx, embedding in zip(indices, embeddings):
-                operations[idx].fact.embedding = embedding
-        except Exception as e:
-            logger.warning("embedding failed, memories stored without vectors error=%s", e)
-
-    def _apply_operations(self, operations: list, scope: MemoryScope) -> MemoryUpdateResult:
-        result = MemoryUpdateResult()
-        to_upsert: list[Memory] = []
-
-        for op in operations:
-            if op.action == OperationType.SKIP:
-                result.skipped += 1
-                continue
-
-            if op.action == OperationType.DELETE and op.target_id:
-                self._vector.delete([op.target_id])
-                result.deleted.append(op.target_id)
-                new_mem = Memory.new(op.fact.content, scope, op.fact.memory_type, op.fact.confidence)
-                new_mem.embedding = op.fact.embedding
-                to_upsert.append(new_mem)
-                result.added.append(new_mem.id)
-
-            elif op.action == OperationType.UPDATE and op.target_id:
-                content = op.merged_content or op.fact.content
-                existing = self._vector.get_by_id(op.target_id)
-                if existing:
-                    existing.content = content
-                    existing.metadata.confidence = op.fact.confidence
-                    existing.embedding = op.fact.embedding
-                    to_upsert.append(existing)
-                    result.updated.append(op.target_id)
-                else:
-                    new_mem = Memory.new(content, scope, op.fact.memory_type, op.fact.confidence)
-                    new_mem.embedding = op.fact.embedding
-                    to_upsert.append(new_mem)
-                    result.added.append(new_mem.id)
-
-            elif op.action == OperationType.ADD:
-                new_mem = Memory.new(op.fact.content, scope, op.fact.memory_type, op.fact.confidence)
-                new_mem.embedding = op.fact.embedding
-                to_upsert.append(new_mem)
-                result.added.append(new_mem.id)
-
-        if to_upsert:
-            self._vector.upsert(to_upsert)
-        logger.info("memory update applied user_id=%s %s", scope.user_id, result.summary())
-        return result

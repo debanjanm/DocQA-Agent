@@ -15,13 +15,14 @@ filtered.
 - `chroma_store.py` — vector store. Embeddings from
   `backend.retrieval.get_embeddings()` (local MiniLM, free) — not
   OpenRouter. Persisted at `CHROMA_PERSIST_PATH` (`data/chroma/`, gitignored).
-- `pipeline.py` — extraction + ADD/UPDATE/DELETE/SKIP decision LLM calls
-  (`LLM_MODEL` env var), context synthesis for prompt injection. Few-shot
+- `pipeline.py` — fact-extraction LLM call (`LLM_MODEL` env var) and context
+  synthesis for prompt injection. Few-shot
   examples live as plain text inside the system prompt (not chat-turn
   messages) plus a verbatim-match filter — fixed a real bug where a weak
   model echoed example text as a fabricated fact.
-- `manager.py` — `MemoryManager` orchestrator: `add()`, `search()`,
-  `get_context()`. `get_context()` never raises — a Chroma failure degrades
+- `manager.py` — `MemoryManager`: `add()` (extract → embed → replace the
+  near-identical existing memory if similarity ≥ `DEDUPE_THRESHOLD`, else add —
+  no LLM update-decision call), `get_context()`. `get_context()` never raises — a Chroma failure degrades
   to no recall, not a broken chat request.
 - `__init__.py` — `get_memory_manager()`, lazy singleton, same pattern as
   `backend.retrieval.get_embeddings()`.

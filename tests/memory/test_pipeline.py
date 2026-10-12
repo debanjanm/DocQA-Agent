@@ -5,7 +5,7 @@ import pytest
 
 from backend.memory import pipeline
 from backend.memory.models import (
-    ExtractedFact, Memory, MemoryMetadata, MemoryScope, MemoryType, OperationType, ScoredMemory,
+    Memory, MemoryMetadata, MemoryScope, ScoredMemory,
 )
 
 SCOPE = MemoryScope(user_id="u1", agent_id="docqa")
@@ -38,7 +38,7 @@ def _patch_model(monkeypatch, content: str | None = None, side_effect: Exception
 def test_extract_facts_normal(monkeypatch):
     payload = json.dumps({
         "facts": [
-            {"content": "The user likes tea.", "entities": ["tea"], "confidence": 0.9, "memory_type": "user"},
+            {"content": "The user likes tea.", "confidence": 0.9},
         ]
     })
     _patch_model(monkeypatch, content=payload)
@@ -46,7 +46,6 @@ def test_extract_facts_normal(monkeypatch):
     assert len(facts) == 1
     assert facts[0].content == "The user likes tea."
     assert facts[0].confidence == 0.9
-    assert facts[0].memory_type == MemoryType.USER
 
 
 def test_extract_facts_strips_markdown_fence(monkeypatch):
@@ -67,7 +66,7 @@ def test_extract_facts_drops_example_leak(monkeypatch):
 
 
 def test_extract_facts_skips_malformed_item(monkeypatch):
-    payload = json.dumps({"facts": [{"entities": ["x"]}]})  # missing required "content"
+    payload = json.dumps({"facts": [{"confidence": 0.5}]})  # missing required "content"
     _patch_model(monkeypatch, content=payload)
     facts = pipeline.extract_facts("hi", "hello", SCOPE)
     assert facts == []
@@ -77,59 +76,6 @@ def test_extract_facts_returns_empty_on_llm_error(monkeypatch):
     _patch_model(monkeypatch, side_effect=RuntimeError("boom"))
     facts = pipeline.extract_facts("hi", "hello", SCOPE)
     assert facts == []
-
-
-# --- compute_operations -----------------------------------------------------
-
-def _fact(content="fact") -> ExtractedFact:
-    return ExtractedFact(content=content)
-
-
-def test_compute_operations_empty_facts_returns_empty():
-    assert pipeline.compute_operations([], []) == []
-
-
-def test_compute_operations_no_existing_memories_defaults_to_add():
-    facts = [_fact("a"), _fact("b")]
-    ops = pipeline.compute_operations(facts, [])
-    assert [op.action for op in ops] == [OperationType.ADD, OperationType.ADD]
-
-
-def _scored_memory(content="existing") -> ScoredMemory:
-    memory = Memory.new(content, SCOPE)
-    return ScoredMemory(memory=memory, score=0.8)
-
-
-def test_compute_operations_uncovered_fact_defaults_to_add(monkeypatch):
-    payload = json.dumps({"operations": []})  # LLM covers none of the facts
-    _patch_model(monkeypatch, content=payload)
-    facts = [_fact("a")]
-    ops = pipeline.compute_operations(facts, [_scored_memory()])
-    assert [op.action for op in ops] == [OperationType.ADD]
-
-
-def test_compute_operations_parses_update(monkeypatch):
-    existing = _scored_memory()
-    payload = json.dumps({
-        "operations": [
-            {"fact_index": 0, "action": "UPDATE", "target_memory_id": existing.memory.id,
-             "merged_content": "merged"},
-        ]
-    })
-    _patch_model(monkeypatch, content=payload)
-    facts = [_fact("a")]
-    ops = pipeline.compute_operations(facts, [existing])
-    assert len(ops) == 1
-    assert ops[0].action == OperationType.UPDATE
-    assert ops[0].target_id == existing.memory.id
-    assert ops[0].merged_content == "merged"
-
-
-def test_compute_operations_falls_back_to_add_on_llm_error(monkeypatch):
-    _patch_model(monkeypatch, side_effect=RuntimeError("boom"))
-    facts = [_fact("a"), _fact("b")]
-    ops = pipeline.compute_operations(facts, [_scored_memory()])
-    assert [op.action for op in ops] == [OperationType.ADD, OperationType.ADD]
 
 
 # --- synthesize (pure, no LLM) ----------------------------------------------
