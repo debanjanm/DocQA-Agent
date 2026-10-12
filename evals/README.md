@@ -30,6 +30,24 @@ Also broken down by question type and table vs text. Misses are listed in the re
 means the right file, not that the passage holds the answer. Answer text is unused; an
 LLM-judged answer eval would be a separate mode.
 
+### `--agent`: Instant vs Deep on the real agent
+
+```bash
+scripts/run_eval.sh run --agent [--sample 30] [--modes instant,deep] [--type "Multi-Doc RAG"]
+```
+
+Runs `make_kb_agent` on an evenly spaced sample of one question type and records every `search()` the
+agent makes (the module's `search` is wrapped during the run; `backend/` is not changed). Needs
+`OPENROUTER_API_KEY` in the environment (or in `.env`, which the script reads but never writes) and
+costs tokens: about `--sample` x number of modes model runs. Report: `data/raw/docugami/agent_report.json`.
+
+- `avg_searches`: searches per question (does Deep search more than Instant?)
+- `retrieved_all`: every expected file appeared in some search's results
+- `cited_all` / `cited_any`: every / at least one expected file is in the answer's **Sources** footer
+- `errors`: questions where the agent call failed (counted as misses, run continues)
+
+Not measured: whether the answer text is correct. That needs an LLM judge or hand review.
+
 ## `ragbench.py` (parked)
 
 Retrieval eval on Vectara's `open_ragbench` (50-paper arXiv slice, `--fetch` / `--run`).

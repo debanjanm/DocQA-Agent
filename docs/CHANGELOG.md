@@ -12,7 +12,8 @@ verified live) stays in [PLAN.md](PLAN.md) — this file is the terse index.
   `scripts/run_eval.sh fetch|run`, an offline batch retrieval eval on Docugami's sec-10-q (20 PDFs,
   195 Q&A, no LLM or key). Reports Recall@{1,3,5,10}, MRR and all-sources-covered@k, by question type
   and table/text. First run: Recall@10 98.5%, MRR 0.73, multi-doc all-covered@10 65.6%. The parked
-  ragbench script moved to `evals/ragbench.py`
+  ragbench script moved to `evals/ragbench.py`. `run --agent` runs the real agent (Instant vs Deep) on a
+  sample, logging every search it makes: searches per question, expected files retrieved/cited
 - `etl/` package (Extract → Transform → Load) split out of `backend/data_pipeline/`: `etl/extract/`,
   `etl/transform/`, `etl/load/`, importing nothing from `backend/` (guard test). Contracts both
   sides share (`etl/kb.py`, `paths.py`, `embeddings.py`, `index_store.py`) moved into it; the
