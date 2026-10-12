@@ -11,7 +11,7 @@ from datetime import datetime
 from backend.memory import pipeline
 from backend.memory.chroma_store import ChromaMemoryStore
 from backend.memory.models import Memory, MemoryScope, MemoryUpdateResult, ScoredMemory
-from backend.knowledge.retrieval import get_embeddings
+from etl.embeddings import get_embeddings
 
 logger = logging.getLogger(__name__)
 

@@ -11,7 +11,7 @@ def _status_error(cls, status):
 
 def test_missing_index_names_the_kb_and_the_fix():
     msg = friendly_error(FileNotFoundError("No FAISS index for KB 'hr-policies'. Run ..."), "hr-policies")
-    assert "hr-policies" in msg and "ingest" in msg
+    assert "hr-policies" in msg and "run_etl.sh load --kb hr-policies" in msg
 
 
 def test_missing_api_key():

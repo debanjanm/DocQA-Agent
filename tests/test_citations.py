@@ -42,3 +42,11 @@ def test_footer_flags_hallucinated_number():
 
 def test_footer_empty_when_no_citations():
     assert CitationLog().footer("No sources needed.") == ""
+
+
+def test_label_includes_section_and_page():
+    d = _doc("2025 Q1 AAPL.md", 0)
+    d.metadata["section"] = "PART I > Item 2. Management's Discussion and Analysis"
+    assert source_label(d) == "2025 Q1 AAPL.md, PART I > Item 2. Management's Discussion and Analysis"
+    d.metadata["page"] = 2
+    assert source_label(d).startswith("2025 Q1 AAPL.md, p.3, PART I")

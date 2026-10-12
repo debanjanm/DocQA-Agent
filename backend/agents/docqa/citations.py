@@ -16,7 +16,9 @@ _CITE_RE = re.compile(r"\[(\d+)\]")
 def source_label(doc: Document) -> str:
     source = doc.metadata.get("source") or doc.metadata.get("doc_title") or "unknown"
     page = doc.metadata.get("page")
-    return f"{source}, p.{page + 1}" if isinstance(page, int) else source
+    section = doc.metadata.get("section")
+    label = f"{source}, p.{page + 1}" if isinstance(page, int) else source
+    return f"{label}, {section[:60]}" if section else label
 
 
 class CitationLog:

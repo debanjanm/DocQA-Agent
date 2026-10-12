@@ -21,11 +21,11 @@ from backend.core import db  # noqa: E402
 from backend.agents.docqa.agent import make_kb_agent  # noqa: E402
 from backend.agents.docqa.citations import CitationLog  # noqa: E402
 from backend.agents.docqa.errors import friendly_error  # noqa: E402
-from backend.knowledge.kb import (  # noqa: E402
+from etl.kb import (  # noqa: E402
     create_kb, delete_kb, delete_kb_document, get_kb,
     list_kb_documents, list_knowledge_bases, save_kb_document,
 )
-from backend.data_pipeline.ingest import ingest_kb  # noqa: E402
+from etl.load.ingest import ingest_kb  # noqa: E402
 from backend.core.logging_config import configure_logging  # noqa: E402
 from backend.memory import get_memory_manager  # noqa: E402
 from backend.memory.models import MemoryScope  # noqa: E402

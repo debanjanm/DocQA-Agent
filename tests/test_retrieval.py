@@ -1,14 +1,6 @@
 from langchain_core.documents import Document
 
-from backend.knowledge.retrieval import _filter_by_period, _parse_query_period, _rrf_merge, tokenize
-
-
-def test_tokenize_drops_stopwords_and_lowercases():
-    assert tokenize("What was the Revenue in Q1?") == ["revenue", "q1"]
-
-
-def test_tokenize_empty_string():
-    assert tokenize("") == []
+from backend.knowledge.retrieval import _filter_by_period, _parse_query_period, _rrf_merge
 
 
 def test_parse_query_period_requires_both_year_and_quarter():

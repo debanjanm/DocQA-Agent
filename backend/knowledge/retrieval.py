@@ -1,54 +1,25 @@
-"""Build and query per-KB hybrid (BM25 + FAISS) indexes.
+"""Query-time hybrid (BM25 + FAISS) search over the per-KB indexes the ETL's Load stage builds.
 
-Embeddings run locally (sentence-transformers) so retrieval needs no API key.
+Embeddings run locally (sentence-transformers) so retrieval needs no API key. Index
+location/format, the embedding model and the BM25 tokenizer come from `etl` so that the
+writer and the reader can never disagree.
 """
 
 import logging
-import pickle
 import re
 import time
-from pathlib import Path
 
 from langchain_community.vectorstores import FAISS
 from langchain_core.documents import Document
-from langchain_huggingface import HuggingFaceEmbeddings
-from rank_bm25 import BM25Okapi
+
+from etl.index_store import load_index_or_none, read_bm25_or_none, tokenize
 
 logger = logging.getLogger(__name__)
 
-ROOT = Path(__file__).resolve().parent.parent.parent
-INDEX_DIR = ROOT / "data" / "faiss_indexes"
-BM25_FILENAME = "bm25.pkl"
 RRF_K = 60  # standard Reciprocal Rank Fusion constant
 
-_embeddings: HuggingFaceEmbeddings | None = None
 _loaded_indexes: dict[str, FAISS] = {}
 _loaded_bm25: dict[str, dict | None] = {}
-
-
-def get_embeddings() -> HuggingFaceEmbeddings:
-    global _embeddings
-    if _embeddings is None:
-        logger.info("loading embedding model sentence-transformers/all-MiniLM-L6-v2")
-        start = time.monotonic()
-        _embeddings = HuggingFaceEmbeddings(model_name="sentence-transformers/all-MiniLM-L6-v2")
-        logger.info("embedding model loaded in %.2fs", time.monotonic() - start)
-    return _embeddings
-
-
-# Without stopword removal, BM25's raw term-frequency scoring lets a short
-# chunk that happens to repeat common words ("what", "was", "in") plus one
-# or two real query terms outscore a longer, genuinely relevant chunk — this
-# is standard IR practice, not optional polish (confirmed empirically: an
-# unrelated company's filing was outranking the correct one before this).
-_STOPWORDS = frozenset("""
-a an the of in on at to for with and or is was were be been being
-this that these those it its as by from what which who whom
-""".split())
-
-
-def tokenize(text: str) -> list[str]:
-    return [t for t in re.findall(r"\w+", text.lower()) if t not in _STOPWORDS]
 
 
 # Adjacent-quarter fix: dense embeddings can't reliably tell apart two
@@ -79,39 +50,10 @@ def _filter_by_period(docs: list[Document], year: int, quarter: int) -> list[Doc
     ]
 
 
-def save_index(kb_slug: str, index: FAISS) -> None:
-    out_dir = INDEX_DIR / kb_slug
-    out_dir.mkdir(parents=True, exist_ok=True)
-    index.save_local(str(out_dir))
-
-
-def save_bm25(kb_slug: str, docs: list[Document], ids: list[str]) -> None:
-    out_dir = INDEX_DIR / kb_slug
-    out_dir.mkdir(parents=True, exist_ok=True)
-    bm25 = BM25Okapi([tokenize(doc.page_content) for doc in docs])
-    with open(out_dir / BM25_FILENAME, "wb") as f:
-        pickle.dump({"bm25": bm25, "docs": docs, "ids": ids}, f)
-    logger.info("saved bm25 index kb_slug=%s docs=%d", kb_slug, len(docs))
-
-
-def load_index_or_none(kb_slug: str) -> FAISS | None:
-    idx_dir = INDEX_DIR / kb_slug
-    if not idx_dir.exists():
-        return None
-    index = FAISS.load_local(str(idx_dir), get_embeddings(), allow_dangerous_deserialization=True)
-    logger.debug("loaded index kb_slug=%s vectors=%d", kb_slug, index.index.ntotal)
-    return index
-
-
 def load_bm25_or_none(kb_slug: str) -> dict | None:
     if kb_slug not in _loaded_bm25:
-        path = INDEX_DIR / kb_slug / BM25_FILENAME
-        if path.exists():
-            with open(path, "rb") as f:
-                _loaded_bm25[kb_slug] = pickle.load(f)
-            logger.debug("loaded bm25 index kb_slug=%s", kb_slug)
-        else:
-            _loaded_bm25[kb_slug] = None
+        _loaded_bm25[kb_slug] = read_bm25_or_none(kb_slug)
+        logger.debug("loaded bm25 index kb_slug=%s present=%s", kb_slug, _loaded_bm25[kb_slug] is not None)
     return _loaded_bm25[kb_slug]
 
 
@@ -120,7 +62,7 @@ def load_index(kb_slug: str) -> FAISS:
         index = load_index_or_none(kb_slug)
         if index is None:
             logger.error("no FAISS index for kb_slug=%s", kb_slug)
-            raise FileNotFoundError(f"No FAISS index for KB '{kb_slug}'. Run `python -m backend.data_pipeline.ingest` first.")
+            raise FileNotFoundError(f"No FAISS index for KB '{kb_slug}'. Run `scripts/run_etl.sh load --kb {kb_slug}` first.")
         _loaded_indexes[kb_slug] = index
     return _loaded_indexes[kb_slug]
 
