@@ -1,34 +1,34 @@
-"""Download arXiv papers by topic search, HTML-first with PDF fallback.
+"""arXiv pipeline: topic search -> full-text HTML (arxiv.org, then ar5iv) -> plain
+text, falling back to the paper's PDF. Both outputs ingest directly (.txt/.pdf).
 
-Ported from AIR-FastAgent's arxiv_downloader_tool/arxiv_downloader.py,
-simplified: HTML is stripped to plain text (stdlib html.parser, no new
-dependency) instead of kept raw, and the PDF fallback just saves the .pdf
-directly instead of shelling out to `pdftotext` — backend/offline_pipeline/
-loaders.py already parses .pdf natively, so no external binary is needed at
-all. Output is always one of Shonku's directly-ingestible types (.txt/.pdf).
-
-Writes to data/raw/arxiv/<topic>/ (scratch) — same pattern as
-download_sec_10q.py. Copy what you want into data/kbs/<slug>/ and ingest.
+Robustness: retrying session for every fetch (including the PDF — the arxiv
+library's own download has no retry and can leave a partial file), atomic
+writes, output validation, a download_manifest.json ledger so reruns resume,
+and a <name>.meta.json sidecar (abs-page URL, authors, ...) that ingestion
+merges into chunk metadata so answers can link back to the paper.
 
 Run:
-    python -m backend.offline_pipeline.download_arxiv --topic "diffusion models" --count 10
+    python -m backend.offline_pipeline.download_arxiv --topic "diffusion models" --count 10 --kb papers
 """
 
 import argparse
 import logging
 import re
-from html.parser import HTMLParser
 from pathlib import Path
 
 import arxiv
-import requests
 
 from backend.logging_config import configure_logging
+from backend.offline_pipeline.common import (
+    Manifest, atomic_write, html_to_text, looks_like_pdf, make_session,
+    resolve_output_dir, write_sidecar,
+)
 
 logger = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 OUTPUT_DIR = ROOT / "data" / "raw" / "arxiv"
+MIN_TEXT_CHARS = 2000  # shorter than this is an abstract/stub page, not a paper
 
 FULL_TEXT_MARKERS = (
     "<article", 'class="ltx_paper"', 'class="ltx_content"',
@@ -41,38 +41,6 @@ def _clean_filename(title: str) -> str:
     return re.sub(r"[^\w\s-]", "", title).strip().replace(" ", "_")
 
 
-class _TextExtractor(HTMLParser):
-    """Strips HTML tags to plain text, dropping script/style content."""
-
-    def __init__(self):
-        super().__init__()
-        self._parts: list[str] = []
-        self._skip = 0
-
-    def handle_starttag(self, tag, attrs):
-        if tag in ("script", "style"):
-            self._skip += 1
-
-    def handle_endtag(self, tag):
-        if tag in ("script", "style") and self._skip > 0:
-            self._skip -= 1
-
-    def handle_data(self, data):
-        if not self._skip:
-            text = data.strip()
-            if text:
-                self._parts.append(text)
-
-    def text(self) -> str:
-        return "\n".join(self._parts)
-
-
-def _html_to_text(html: str) -> str:
-    parser = _TextExtractor()
-    parser.feed(html)
-    return parser.text()
-
-
 def _is_full_text_html(html: str) -> bool:
     lower = html.lower()
     if any(marker in lower for marker in ABSTRACT_ONLY_MARKERS):
@@ -80,61 +48,78 @@ def _is_full_text_html(html: str) -> bool:
     return any(marker in lower for marker in FULL_TEXT_MARKERS)
 
 
-def _try_html(url: str) -> str | None:
+def _fetch_text(session, url: str) -> str | None:
     try:
-        resp = requests.get(url, timeout=15)
-    except requests.RequestException as exc:
+        resp = session.get(url)
+    except Exception as exc:
         logger.warning("  HTML fetch failed for %s: %s", url, exc)
         return None
     if resp.status_code == 200 and _is_full_text_html(resp.text):
-        return _html_to_text(resp.text)
+        text = html_to_text(resp.text)
+        if len(text) >= MIN_TEXT_CHARS:
+            return text
     return None
 
 
-def download_topic(topic: str, count: int, output_dir: Path | None = None) -> None:
-    out_dir = output_dir or (OUTPUT_DIR / _clean_filename(topic))
+def _fetch_pdf(session, url: str) -> bytes:
+    resp = session.get(url)
+    resp.raise_for_status()
+    if not looks_like_pdf(resp.content):
+        raise ValueError("response is not a valid PDF")
+    return resp.content
+
+
+def download_topic(topic: str, count: int, out_dir: Path) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
+    session = make_session("DocQA-Agent research tool (arxiv downloader)")
+    manifest = Manifest(out_dir)
 
     logger.info("searching arXiv for %r (%d papers)...", topic, count)
-    client = arxiv.Client()
     search = arxiv.Search(query=topic, max_results=count, sort_by=arxiv.SortCriterion.Relevance)
-    results = list(client.results(search))
+    results = list(arxiv.Client().results(search))
 
-    ok = failed = 0
+    ok = skipped = failed = 0
     for i, result in enumerate(results, 1):
         paper_id = result.get_short_id().split("v")[0]
+        if manifest.is_done(paper_id):
+            skipped += 1
+            continue
         stem = f"{paper_id}_{_clean_filename(result.title)}"
         logger.info("[%d/%d] %s (%s)", i, len(results), result.title, paper_id)
-
-        text = _try_html(f"https://arxiv.org/html/{paper_id}")
-        if text is None:
-            text = _try_html(f"https://ar5iv.labs.arxiv.org/html/{paper_id}")
-
-        if text is not None:
-            (out_dir / f"{stem}.txt").write_text(text, encoding="utf-8")
-            logger.info("  saved (html -> text)")
-            ok += 1
-            continue
-
         try:
-            result.download_pdf(dirpath=str(out_dir), filename=f"{stem}.pdf")
-            logger.info("  saved (pdf, no full-text html available)")
+            text = _fetch_text(session, f"https://arxiv.org/html/{paper_id}") \
+                or _fetch_text(session, f"https://ar5iv.labs.arxiv.org/html/{paper_id}")
+            if text is not None:
+                out_path, data = out_dir / f"{stem}.txt", text.encode()
+            else:
+                out_path, data = out_dir / f"{stem}.pdf", _fetch_pdf(session, result.pdf_url)
+            atomic_write(out_path, data)
+            write_sidecar(out_path, {
+                "source_url": result.entry_id, "arxiv_id": paper_id, "title": result.title,
+                "authors": [a.name for a in result.authors], "published": result.published.date().isoformat(),
+            })
+            manifest.record_ok(paper_id, out_path.name, result.entry_id, data)
+            logger.info("  saved (%s)", out_path.suffix[1:])
             ok += 1
-        except Exception as exc:
+        except Exception as exc:  # one bad paper must not stop the run
             logger.error("  FAILED: %s", exc)
+            manifest.record_failed(paper_id, result.entry_id, str(exc))
             failed += 1
 
-    logger.info("done: %d saved, %d failed -> %s", ok, failed, out_dir)
+    logger.info("done: %d saved, %d already done, %d failed -> %s", ok, skipped, failed, out_dir)
 
 
 def main() -> None:
     configure_logging(plain=True)
-    parser = argparse.ArgumentParser(description="Download arXiv papers by topic (HTML-first, PDF fallback).")
+    parser = argparse.ArgumentParser(description="Download arXiv papers by topic (HTML-first, PDF fallback, resumable).")
     parser.add_argument("--topic", required=True, help="Search topic/query.")
     parser.add_argument("--count", type=int, default=10, help="Number of papers to fetch.")
-    parser.add_argument("--dir", type=str, default=None, help="Output dir (default: data/raw/arxiv/<topic>/).")
+    parser.add_argument("--kb", default=None, help="Write into data/kbs/<slug>/ (created if missing).")
     args = parser.parse_args()
-    download_topic(args.topic, args.count, Path(args.dir) if args.dir else None)
+    out_dir = resolve_output_dir(args.kb, OUTPUT_DIR / _clean_filename(args.topic))
+    download_topic(args.topic, args.count, out_dir)
+    if args.kb:
+        logger.info("next: python -m backend.offline_pipeline.ingest --kb %s", args.kb)
 
 
 if __name__ == "__main__":

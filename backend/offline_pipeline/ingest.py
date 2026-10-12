@@ -24,6 +24,7 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from backend.kb import KnowledgeBase, KB_DATA_DIR, list_knowledge_bases
 from backend.logging_config import configure_logging
+from backend.offline_pipeline.common import sidecar_path
 from backend.offline_pipeline.loaders import SUPPORTED_EXTENSIONS, load_source_file
 from backend.retrieval import INDEX_DIR, get_embeddings, load_index_or_none, save_bm25, save_index
 from langchain_community.vectorstores import FAISS
@@ -33,12 +34,22 @@ logger = logging.getLogger(__name__)
 MANIFEST_NAME = "manifest.json"
 SPLITTER = RecursiveCharacterTextSplitter(chunk_size=800, chunk_overlap=100)
 
-# Filings named "<YYYY> Q<N> <TICKER>" (download_sec_10q.py's convention) get
+# Filings named "<YYYY> Q<N> <TICKER>" (download_sec.py's convention) get
 # structured fiscal_year/fiscal_quarter metadata so retrieval can filter to
 # an exact period when the query names one — purely pattern-driven, not
 # gated on kb_slug, so any KB with this naming benefits and others are
 # untouched.
 _PERIOD_RE = re.compile(r"^(\d{4})\s+Q([1-4])\b", re.IGNORECASE)
+
+# Chunk metadata a downloader's <doc>.meta.json sidecar must not override.
+_RESERVED_METADATA = {"source", "kb_slug", "chunk_index", "doc_title", "page"}
+
+
+def _load_sidecar(path: Path) -> dict:
+    meta_path = sidecar_path(path)
+    if not meta_path.exists():
+        return {}
+    return {k: v for k, v in json.loads(meta_path.read_text()).items() if k not in _RESERVED_METADATA}
 
 
 def _hash_file(path: Path) -> str:
@@ -69,6 +80,7 @@ def _split_file(kb: KnowledgeBase, relpath: str, path: Path) -> tuple[list[Docum
     chunks = SPLITTER.split_documents(docs)
     ids = [uuid.uuid4().hex for _ in chunks]
     period_match = _PERIOD_RE.match(path.stem)
+    sidecar = _load_sidecar(path)
     for i, (chunk, chunk_id) in enumerate(zip(chunks, ids)):
         chunk.metadata.update(
             {
@@ -81,6 +93,7 @@ def _split_file(kb: KnowledgeBase, relpath: str, path: Path) -> tuple[list[Docum
         if period_match:
             chunk.metadata["fiscal_year"] = int(period_match.group(1))
             chunk.metadata["fiscal_quarter"] = int(period_match.group(2))
+        chunk.metadata.update(sidecar)
         # Prefix the embedded text with the document title so a chunk's own
         # embedding carries its document identity (e.g. "2026 Q1 AAPL") even
         # when the chunk's prose never restates it — otherwise exact-document
