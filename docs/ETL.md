@@ -244,12 +244,7 @@ A KB with no ingestible files is skipped (no index), so chat on it reports "not 
 
 ---
 
-## Retrieval evaluation (`backend/evals/eval_retrieval.py`, parked)
+## Retrieval evaluation (`evals/`)
 
-Scores `search()` (Recall@k, MRR) against Vectara's `open_ragbench`. It evaluates the backend's search, so it lives in `backend/evals/` for now; its final design is still to be decided. Run on demand:
-
-```bash
-python -m backend.evals.eval_retrieval --fetch   # builds data/kbs/ragbench-eval/
-scripts/run_etl.sh load --kb ragbench-eval
-python -m backend.evals.eval_retrieval --run
-```
+Moved out of the ETL: see [evals/README.md](../evals/README.md). `evals/retrieval.py` builds its own KB
+(`sec-10q-eval`) from Docugami's PDFs with the normal `transform` and `load` stages above.

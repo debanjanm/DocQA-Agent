@@ -109,16 +109,19 @@ validated PDF) under `data/raw/` (scratch, gitignored); the `kb` stage cleans it
 
 ### Evaluating retrieval quality
 
+Offline batch eval, no LLM and no API key. Lives in top-level `evals/` (it imports `backend` and
+`etl`; nothing imports it).
+
 ```bash
-python -m backend.evals.eval_retrieval --fetch   # builds data/kbs/ragbench-eval/
-scripts/run_etl.sh load --kb ragbench-eval
-python -m backend.evals.eval_retrieval --run      # Recall@k + MRR against ground truth
+scripts/run_eval.sh fetch                                         # 20 PDFs + 195 Q&A -> data/raw/docugami/
+scripts/run_etl.sh transform --src data/raw/docugami --kb sec-10q-eval
+scripts/run_etl.sh load --kb sec-10q-eval
+scripts/run_eval.sh run                                           # Recall@k, MRR, all-sources-covered@k
 ```
 
-Scores `backend.knowledge.retrieval.search()` against Vectara's `open_ragbench` benchmark
-(real queries + ground-truth relevant papers) — the same FAISS+BM25 hybrid
-path every KB uses, not a separate simulation. Defaults to a 50-paper slice
-(`MAX_PAPERS` in the script) for a fast/cheap run.
+Scores `backend.knowledge.retrieval.search()` against [Docugami's sec-10-q](https://github.com/docugami/KG-RAG-datasets/tree/main/sec-10-q)
+(MIT): did the passages come from the file(s) each answer was written from? Broken down by question
+type and table/text. It covers the PDF path, not the SEC HTML path. See [evals/README.md](evals/README.md).
 
 ## Memory layer
 
@@ -185,8 +188,6 @@ backend/                    # serves chat; imports etl, never the reverse
     agent.py              # deepagents agent + KB retrieval tool
     citations.py           # per-turn [n] numbering + verified Sources footer
     skills/sec-filing-periods/  # deepagents Agent Skill for cross-quarter comparisons
-  evals/
-    eval_retrieval.py      # Recall@k/MRR eval against open_ragbench (parked)
   api/
     main.py   # FastAPI app: /kbs (+ CRUD: create/delete a KB, list/upload/delete
                # its documents, trigger load), /conversations, /chat
@@ -202,6 +203,9 @@ etl/                        # Extract -> Transform -> Load; imports nothing from
     ingest.py              # splits Markdown by section, embeds, builds FAISS + BM25
   kb.py  paths.py  embeddings.py  index_store.py   # contracts shared with the backend
   common.py  logging_config.py  requirements.txt
+evals/                      # offline batch evals; imports backend + etl, nothing imports it
+  retrieval.py            # Docugami sec-10-q: Recall@k / MRR / all-sources-covered
+  ragbench.py             # Vectara open_ragbench retrieval eval (parked)
 frontend/
   app.py          # Streamlit UI: Chat (KB picker, Instant/Deep) + Knowledge Bases admin
 docs/

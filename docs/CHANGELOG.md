@@ -8,12 +8,17 @@ verified live) stays in [PLAN.md](PLAN.md) — this file is the terse index.
 ## [Unreleased]
 
 ### Added
+- `evals/` (top-level, imports `backend` + `etl`, nothing imports it): `evals/retrieval.py` +
+  `scripts/run_eval.sh fetch|run`, an offline batch retrieval eval on Docugami's sec-10-q (20 PDFs,
+  195 Q&A, no LLM or key). Reports Recall@{1,3,5,10}, MRR and all-sources-covered@k, by question type
+  and table/text. First run: Recall@10 98.5%, MRR 0.73, multi-doc all-covered@10 65.6%. The parked
+  ragbench script moved to `evals/ragbench.py`
 - `etl/` package (Extract → Transform → Load) split out of `backend/data_pipeline/`: `etl/extract/`,
   `etl/transform/`, `etl/load/`, importing nothing from `backend/` (guard test). Contracts both
   sides share (`etl/kb.py`, `paths.py`, `embeddings.py`, `index_store.py`) moved into it; the
   backend's `retrieval.py` is query-time only. `scripts/run_pipeline.sh` → `scripts/run_etl.sh
   extract|transform|load`; `docs/DATA_PIPELINES.md` → `docs/ETL.md`; `etl/requirements.txt` split
-  out; `eval_retrieval.py` parked in `backend/evals/`. No index rebuild needed
+  out. No index rebuild needed
 - KB stage (`build_kb.py` + `parse.py`, `scripts/run_pipeline.sh kb`): parses raw HTML/PDF into clean
   Markdown (tables, SEC Part/Item headings, arXiv page chrome and duplicated formulas removed, PDF
   page markers) inside a KB folder. Downloaders now only fetch raw files into `data/raw/<source>/`

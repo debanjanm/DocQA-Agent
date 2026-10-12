@@ -15,8 +15,6 @@ registry (`etl.kb`), the embedding model and the index reader, and for the
   `etl/` so the writer and the reader can't disagree
 - `agents/docqa/` — the agent itself (see its own README)
 - `memory/` — long-term memory, consumed by the agent (see its own README)
-- `evals/eval_retrieval.py` — retrieval eval harness, run manually (parked here; its final
-  design is to be decided)
 - `api/main.py` — the FastAPI app itself: `/kbs` (+ CRUD —
   create/delete a KB, list/upload/delete its documents, trigger ingest),
   `/conversations`, `/chat`
@@ -24,6 +22,5 @@ registry (`etl.kb`), the embedding model and the index reader, and for the
 Tests: `pytest` from repo root runs `tests/` (mocked LLM calls, no network,
 no API cost) — RRF merge/tokenize/period parsing, memory extraction/update
 JSON parsing, `MemoryScope` filtering, `db.py` CRUD. `pytest.ini` scopes
-default collection to `tests/` only — real-LLM eval scripts
-(`evals/eval_retrieval.py`)
-are meant to be run explicitly, not by CI.
+default collection to `tests/` only; the offline evals in top-level `evals/`
+are run explicitly (`scripts/run_eval.sh`), not by CI.
