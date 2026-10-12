@@ -1,0 +1,219 @@
+"""Streamlit UI for DocQA Agent: Chat (pick a KB, Instant/Deep, cited answers)
+and Knowledge Bases (create, upload, ingest, delete). The backend is the
+source of truth — conversation history is fetched from it and the active
+conversation lives in the URL (?conversation_id=), so a browser refresh or a
+backend restart loses nothing.
+"""
+
+import json
+import os
+from pathlib import Path
+
+import requests
+import streamlit as st
+
+BACKEND_URL = os.environ.get("DOCQA_BACKEND_URL", "http://localhost:8000")
+AGENT_TYPE, SOURCE_TYPE = "docqa", "kb"
+MODES = {"Instant": "instant", "Deep": "deep"}
+MODE_HELP = {
+    "Instant": "Fast: one search, concise answer.",
+    "Deep": "Slower: breaks the question down, searches more, cross-checks citations.",
+}
+
+st.set_page_config(page_title="DocQA Agent", page_icon="💬", layout="wide")
+st.markdown(f"<style>{(Path(__file__).parent / 'neobrutalism.css').read_text()}</style>", unsafe_allow_html=True)
+
+
+def api(method: str, path: str, **kwargs):
+    resp = requests.request(method, f"{BACKEND_URL}{path}", timeout=kwargs.pop("timeout", 30), **kwargs)
+    if not resp.ok:
+        try:
+            detail = resp.json().get("detail", resp.text)
+        except ValueError:
+            detail = resp.text
+        raise RuntimeError(detail)
+    return resp.json()
+
+
+@st.cache_data(ttl=30)
+def get_kbs():
+    return api("GET", "/kbs")
+
+
+def backend_or_stop():
+    try:
+        return get_kbs()
+    except requests.RequestException:
+        st.error(f"Can't reach the backend at {BACKEND_URL}. Start it with scripts/run_backend.sh.")
+        st.stop()
+
+
+# ── Chat ─────────────────────────────────────────────────────────────────────
+
+def chat_page():
+    st.title("DocQA Agent")
+    kbs = backend_or_stop()
+    if not kbs:
+        st.info("No knowledge bases yet — create one in the Knowledge Bases page.")
+        return
+
+    conversation_id = st.query_params.get("conversation_id")
+    try:
+        active = api("GET", f"/conversations/{conversation_id}") if conversation_id else None
+    except RuntimeError:
+        active = None
+
+    slugs = [kb["slug"] for kb in kbs]
+    default_slug = active["source_ref"] if active else st.session_state.get("last_kb", slugs[0])
+    with st.sidebar:
+        st.header("Knowledge Base")
+        slug = st.selectbox(
+            "Choose a knowledge base", slugs,
+            index=slugs.index(default_slug) if default_slug in slugs else 0,
+            format_func=lambda s: next(kb["name"] for kb in kbs if kb["slug"] == s),
+        )
+        st.session_state.last_kb = slug
+        st.caption(next(kb["description"] for kb in kbs if kb["slug"] == slug))
+
+        st.header("Thinking mode")
+        mode_label = st.radio("Mode", list(MODES), horizontal=True, label_visibility="collapsed")
+        st.caption(MODE_HELP[mode_label])
+
+        # A conversation stays locked to the KB it started with.
+        if active and active["source_ref"] != slug:
+            del st.query_params["conversation_id"]
+            st.rerun()
+
+        st.divider()
+        if st.button("New chat"):
+            created = api("POST", "/conversations", json={"agent_type": AGENT_TYPE, "source_type": SOURCE_TYPE, "source_ref": slug})
+            st.query_params["conversation_id"] = str(created["id"])
+            st.rerun()
+
+        st.caption("History")
+        history = api("GET", "/conversations", params={"agent_type": AGENT_TYPE, "source_type": SOURCE_TYPE, "source_ref": slug})
+        for conv in history:
+            is_active = active is not None and conv["id"] == active["id"]
+            if st.button(("→ " if is_active else "") + (conv["title"] or "New chat"), key=f"conv-{conv['id']}", use_container_width=True):
+                st.query_params["conversation_id"] = str(conv["id"])
+                st.rerun()
+
+    if active:
+        for msg in api("GET", f"/conversations/{active['id']}/messages"):
+            with st.chat_message(msg["role"]):
+                st.markdown(msg["content"])
+    else:
+        st.info("Start typing to begin a new chat, or pick one from the sidebar.")
+
+    prompt = st.chat_input("Ask something about this knowledge base...")
+    if not prompt:
+        return
+    if active is None:
+        active = api("POST", "/conversations", json={"agent_type": AGENT_TYPE, "source_type": SOURCE_TYPE, "source_ref": slug})
+        st.query_params["conversation_id"] = str(active["id"])
+
+    with st.chat_message("user"):
+        st.markdown(prompt)
+    with st.chat_message("assistant"):
+        placeholder, full_text = st.empty(), ""
+        try:
+            with requests.post(
+                f"{BACKEND_URL}/chat",
+                json={"conversation_id": active["id"], "message": prompt, "mode": MODES[mode_label]},
+                stream=True, timeout=300,
+            ) as resp:
+                resp.raise_for_status()
+                for line in resp.iter_lines():
+                    decoded = line.decode("utf-8") if line else ""
+                    if not decoded.startswith("data: "):
+                        continue
+                    data = decoded[len("data: "):]
+                    if data == "[DONE]":
+                        break
+                    payload = json.loads(data)
+                    if "error" in payload:
+                        placeholder.empty()
+                        st.error(payload["error"])
+                        return
+                    full_text += payload.get("delta", "")
+                    placeholder.markdown(full_text)
+        except requests.RequestException as exc:
+            st.error(f"Chat request failed: {exc}")
+            return
+    st.rerun()
+
+
+# ── Knowledge Bases ──────────────────────────────────────────────────────────
+
+def kb_page():
+    st.title("Knowledge Bases")
+    kbs = backend_or_stop()
+
+    with st.expander("Create a knowledge base", expanded=not kbs):
+        with st.form("create-kb", clear_on_submit=True):
+            name = st.text_input("Name")
+            description = st.text_input("Description")
+            if st.form_submit_button("Create") and name.strip():
+                try:
+                    api("POST", "/kbs", json={"name": name.strip(), "description": description.strip()})
+                    get_kbs.clear()
+                    st.rerun()
+                except RuntimeError as exc:
+                    st.error(str(exc))
+    if not kbs:
+        return
+
+    slug = st.selectbox(
+        "Knowledge base", [kb["slug"] for kb in kbs],
+        format_func=lambda s: next(kb["name"] for kb in kbs if kb["slug"] == s),
+    )
+    st.caption(next(kb["description"] for kb in kbs if kb["slug"] == slug))
+
+    st.subheader("Documents")
+    docs = api("GET", f"/kbs/{slug}/documents")
+    if not docs:
+        st.caption("No documents yet.")
+    for doc in docs:
+        name_col, size_col, action_col = st.columns([6, 2, 2])
+        name_col.write(doc["filename"])
+        size_col.caption(f"{doc['size'] / 1024:.0f} KB")
+        if action_col.button("Delete", key=f"del-{slug}-{doc['filename']}"):
+            api("DELETE", f"/kbs/{slug}/documents/{doc['filename']}")
+            st.rerun()
+
+    upload_key = st.session_state.setdefault("upload_key", 0)
+    files = st.file_uploader(
+        "Upload documents (.md, .txt, .pdf, .docx)", accept_multiple_files=True,
+        type=["md", "txt", "pdf", "docx"], key=f"upload-{upload_key}",
+    )
+    if files and st.button(f"Upload {len(files)} file(s)"):
+        for f in files:
+            try:
+                api("POST", f"/kbs/{slug}/documents", files={"file": (f.name, f.getvalue())})
+            except RuntimeError as exc:
+                st.error(f"{f.name}: {exc}")
+        st.session_state.upload_key = upload_key + 1
+        st.rerun()
+
+    st.subheader("Index")
+    st.caption("Documents are searchable only after ingest. Unchanged files are skipped.")
+    if st.button("Ingest now"):
+        with st.spinner("Embedding documents..."):
+            result = api("POST", f"/kbs/{slug}/ingest", timeout=900)
+        st.success(
+            f"new {result['new']}, changed {result['changed']}, removed {result['removed']}, "
+            f"unchanged {result['unchanged']} → {result['total_chunks']} chunks"
+        )
+
+    st.subheader("Danger zone")
+    confirm = st.checkbox(f"I want to delete this knowledge base and its index ({slug})")
+    if st.button("Delete knowledge base", disabled=not confirm):
+        api("DELETE", f"/kbs/{slug}")
+        get_kbs.clear()
+        st.rerun()
+
+
+st.navigation([
+    st.Page(chat_page, title="Chat", icon="💬", default=True),
+    st.Page(kb_page, title="Knowledge Bases", icon="📚", url_path="kbs"),
+]).run()

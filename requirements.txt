@@ -1,5 +1,7 @@
 fastapi
 uvicorn[standard]
+python-multipart
+streamlit
 langchain
 langchain-openai
 langchain-community

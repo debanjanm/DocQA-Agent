@@ -1,0 +1,141 @@
+/* Neobrutalist skin for the Streamlit UI. Injected once by app.py.
+   Tune the look by editing the tokens below — nothing else holds a color. */
+:root {
+  --ink: #171717;
+  --page: #F4EBC8;     /* page background */
+  --accent: #EFB3CF;   /* primary actions, title chip, selected pills, progress fill */
+  --support: #A9D6CB;  /* sidebar, upload areas */
+  --info: #B3DDEB;     /* hover, "running" */
+  --good: #A6E3B8;
+  --bad: #F09A93;
+  --border: 3px solid var(--ink);
+  --shadow: 4px 4px 0 var(--ink);
+}
+/* Loud variant (original reference): --page #FFE600, --accent #FF00F5, --support #52D3C7, --info #00E5FF */
+
+::selection { background: var(--accent); color: var(--ink); }
+.stApp { background: var(--page); color: var(--ink); }
+[data-testid="stHeader"] { background: transparent; }
+
+/* the page is one bordered "window" floating on the page color */
+[data-testid="stMainBlockContainer"] {
+  background: #fff; border: 4px solid var(--ink); border-radius: 18px;
+  box-shadow: 7px 7px 0 var(--ink); margin: 1.5rem auto 3rem; padding: 2rem 2.5rem 2.5rem;
+  max-width: 1100px; min-height: calc(100vh - 11rem);
+  flex: none; /* Streamlit lets this shrink below its content, which spills out of the border */
+}
+[data-testid="stBottom"], [data-testid="stBottom"] > div { background: transparent; }
+
+[data-testid="stSidebar"] { background: var(--support); border-right: 4px solid var(--ink); }
+[data-testid="stSidebar"] [data-testid="stAlert"] { background: #fff; }
+
+/* headings; the page title is a logo chip */
+h1, h2, h3 {
+  font-family: "Arial Black", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-weight: 900; letter-spacing: -0.02em; color: var(--ink);
+}
+h1 {
+  display: inline-block; background: var(--accent); border: var(--border); border-radius: 12px;
+  box-shadow: var(--shadow); padding: 0.15em 0.55em !important; margin-bottom: 1rem;
+}
+label, [data-testid="stWidgetLabel"] p { font-weight: 700; color: var(--ink); }
+[data-testid="stCaptionContainer"] { color: var(--ink); opacity: 0.75; }
+
+/* buttons: pills that press onto their own shadow */
+[data-testid^="stBaseButton-"]:not([data-testid="stBaseButton-header"]):not([data-testid="stBaseButton-headerNoPadding"]),
+[data-testid="stChatInputSubmitButton"] {
+  border: var(--border); border-radius: 999px; box-shadow: 3px 3px 0 var(--ink);
+  color: var(--ink); font-weight: 800; background: #fff;
+  transition: transform 0.08s, box-shadow 0.08s;
+}
+[data-testid="stBaseButton-primary"], [data-testid="stBaseButton-primaryFormSubmit"] { background: var(--accent); }
+[data-testid^="stBaseButton-"]:not([data-testid="stBaseButton-header"]):not([data-testid="stBaseButton-headerNoPadding"]):not(:disabled):hover,
+[data-testid="stChatInputSubmitButton"]:not(:disabled):hover {
+  background: var(--info); color: var(--ink); border-color: var(--ink);
+  transform: translate(-2px, -2px); box-shadow: 5px 5px 0 var(--ink);
+}
+[data-testid^="stBaseButton-"]:not([data-testid="stBaseButton-header"]):not([data-testid="stBaseButton-headerNoPadding"]):not(:disabled):active,
+[data-testid="stChatInputSubmitButton"]:not(:disabled):active {
+  transform: translate(3px, 3px); box-shadow: 0 0 0 var(--ink);
+}
+button:disabled { opacity: 0.5; }
+
+/* focus stays visible (outline sits outside the hard shadow) */
+:is(button, input, textarea, [role="combobox"], summary, a):focus-visible {
+  outline: 3px solid var(--ink); outline-offset: 3px;
+}
+
+/* mode switch: radio options drawn as pills, the selected one filled */
+[data-testid="stRadioGroup"] { gap: 0.6rem; }
+[data-testid="stRadioOption"] {
+  border: var(--border); border-radius: 999px; padding: 0.2rem 1rem; margin: 0;
+  background: #fff; box-shadow: 3px 3px 0 var(--ink); font-weight: 800; cursor: pointer;
+}
+[data-testid="stRadioOption"] > div > div:first-child { display: none; }
+[data-testid="stRadioOption"][data-selected="true"] { background: var(--accent); }
+[data-testid="stRadioOption"]:has(input:focus-visible) { outline: 3px solid var(--ink); outline-offset: 3px; }
+
+/* sidebar page navigation as pills */
+[data-testid="stSidebarNavLink"] {
+  border: var(--border); border-radius: 999px; background: #fff; box-shadow: 3px 3px 0 var(--ink);
+  font-weight: 800; color: var(--ink); margin-bottom: 0.4rem;
+}
+[data-testid="stSidebarNavLink"][aria-current="page"] { background: var(--accent); }
+[data-testid="stSidebarNavLink"]:hover { background: var(--info); }
+
+/* inputs (selectors for the installed Streamlit's react-aria widgets) */
+[data-testid="stTextInputRootElement"], [data-testid="stTextAreaRootElement"],
+[data-testid="stNumberInputContainer"], [data-testid="stSelectbox"] [role="group"] {
+  border: var(--border); border-radius: 10px; background: #fff; box-shadow: 2px 2px 0 var(--ink);
+}
+[data-testid="stTextInputField"], [data-testid="stSelectbox"] input { color: var(--ink); }
+[data-testid="stSelectboxVirtualDropdown"] {
+  background: #fff; border: var(--border); border-radius: 10px; box-shadow: var(--shadow); overflow: hidden;
+}
+[data-testid="stSelectboxVirtualDropdown"] [role="option"]:hover,
+[data-testid="stSelectboxVirtualDropdown"] [role="option"][aria-selected="true"] { background: var(--info); }
+[data-testid="stChatInput"] {
+  background: #fff; border: var(--border); border-radius: 14px; box-shadow: var(--shadow);
+}
+/* focus ring on the whole pill, not the textarea inside it */
+[data-testid="stChatInput"]:focus-within { outline: 3px solid var(--ink); outline-offset: 3px; }
+[data-testid="stChatInputTextArea"]:focus-visible { outline: none; }
+[data-testid="stCheckbox"] [role="checkbox"], [data-testid="stCheckbox"] span[class*="checkbox"] {
+  border: var(--border); border-radius: 4px;
+}
+
+/* chat messages are cards */
+[data-testid="stChatMessage"] {
+  background: #fff; border: var(--border); border-radius: 12px; box-shadow: var(--shadow);
+  margin-bottom: 0.9rem;
+}
+[data-testid="stChatMessageAvatarUser"], [data-testid="stChatMessageAvatarAssistant"] {
+  border: var(--border); border-radius: 999px;
+}
+[data-testid="stChatMessageAvatarUser"] { background: var(--accent); }
+[data-testid="stChatMessageAvatarAssistant"] { background: var(--info); }
+
+[data-testid="stFileUploaderDropzone"] {
+  background: var(--support); border: var(--border); border-radius: 16px; box-shadow: var(--shadow);
+}
+[data-testid="stFileUploaderDropzone"] * { color: var(--ink); }
+
+[data-testid="stAlert"] > div { border: var(--border); border-radius: 12px; box-shadow: var(--shadow); color: var(--ink); }
+
+[data-testid="stForm"], [data-testid="stExpander"] details {
+  background: #fff; border: var(--border); border-radius: 12px; box-shadow: var(--shadow);
+}
+[data-testid="stExpander"] summary { font-weight: 800; }
+[data-testid="stExpander"] summary:hover { background: var(--page); }
+
+[data-testid="stSpinner"] { font-weight: 800; }
+[data-testid="stImage"] img { border: var(--border); box-shadow: var(--shadow); border-radius: 6px; }
+hr, [data-testid="stDivider"] { border: 0; border-top: var(--border); }
+
+/* narrow screens: give the panel less padding so content isn't squeezed */
+@media (max-width: 640px) {
+  [data-testid="stMainBlockContainer"] {
+    padding: 1.25rem 1rem 1.5rem; margin: 0.75rem auto 2rem;
+    width: calc(100% - 1.5rem); /* room for the hard shadow */
+  }
+}

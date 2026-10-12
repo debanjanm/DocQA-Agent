@@ -1,0 +1,14 @@
+# Neobrutalist base colors. Borders and hard shadows live in frontend/neobrutalism.css
+# (a theme file can't express them); that file also paints the page. Keeping
+# backgroundColor white here makes dataframes render on white.
+# Restart Streamlit after editing this file — the CSS hot-reloads, this doesn't.
+[client]
+toolbarMode = "minimal"  # hides the Deploy button that would sit on the panel's top edge
+
+[theme]
+base = "light"
+primaryColor = "#D9779F"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F4EBC8"
+textColor = "#171717"
+font = "sans serif"
