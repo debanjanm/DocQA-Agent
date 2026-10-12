@@ -7,6 +7,29 @@ verified live) stays in [PLAN.md](PLAN.md) — this file is the terse index.
 
 ## [Unreleased]
 
+### Added
+- Chat failures show a readable message instead of an empty answer (`backend/agents/docqa/errors.py`,
+  `error` event in the `/chat` stream, handled by both frontends): KB not indexed, missing/rejected
+  API key, out of credits, network, anything else
+- Numbered `[n]` citations verified server-side: Sources footer (file, page,
+  source URL) appended to every answer; unknown numbers flagged as unverified
+- Instant / Deep think toggle (per message) replacing the keyword model router
+- SEC (`download_sec.py`, was `download_sec_10q.py`) and arXiv pipelines
+  rebuilt: retrying session, atomic writes, resume manifest, metadata sidecars
+  merged into chunk metadata at ingest, `--kb` output, ticker→CIK lookup, text
+  fallback when Chrome isn't installed
+- `python-multipart` in `requirements.txt` (a fresh install couldn't start the
+  backend without it)
+
+### Changed
+- Streamlit UI restyled Neobrutalist (`frontend/neobrutalism.css` + `.streamlit/config.toml`)
+- Streamlit UI restored (`frontend/app.py`, `scripts/run_frontend.sh`; the Next.js launcher is now `run_frontend_next.sh`) rebuilt for the
+  single-agent app: Chat with KB picker + Instant/Deep, and a Knowledge Bases
+  admin page (create/upload/ingest/delete); `streamlit` back in `requirements.txt`
+- Memory is minimal: one LLM call per turn (extraction); a near-identical new
+  fact replaces the existing memory instead of a second LLM ADD/UPDATE/DELETE
+  decision
+
 ### Removed
 - Data Analyst agent (`backend/agents/data_analyst/`) — tabular-data work now
   lives in a separate dedicated repo. Also removed its only touchpoints:
@@ -21,6 +44,10 @@ verified live) stays in [PLAN.md](PLAN.md) — this file is the terse index.
   `data/charts/`/`data/uploads/` from the earlier Data Analyst removal).
   `torch`/`open-clip-torch`/`Pillow`/`neo4j`/`streamlit` dropped from
   `requirements.txt`
+- Write-only memory leftovers: `MemoryType`, extracted `entities` (the
+  extraction prompt no longer asks for either), unused
+  `MemoryManager.search`/`get_all`/`delete_all`, unused `skeleton.tsx`,
+  tracked `.DS_Store`
 
 ### Added
 - `docs/` folder — `PLAN.md` moved here, this changelog added alongside it

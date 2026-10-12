@@ -18,7 +18,7 @@ flowchart TD
 
     subgraph Shared["Shared backend modules"]
         Retrieval["retrieval.py (FAISS+BM25 RRF)"]
-        Memory["memory/ (Extract-Search-Update-Store, vector-only)"]
+        Memory["memory/ (extract + similarity replace, vector-only)"]
         DB["db.py (SQLite)"]
     end
 
@@ -54,19 +54,20 @@ sequenceDiagram
     participant OR as OpenRouter
 
     U->>F: sends message
-    F->>M: POST /chat {conversation_id, message}
+    F->>M: POST /chat {conversation_id, message, mode: instant|deep}
     M->>M: db.append_message, load history
     M->>Mem: get_context(message, scope)
     Mem-->>M: "## Relevant memories..." block
     M->>A: make_kb_agent(memory_context)
     A->>R: search_knowledge_base(query)
     R->>R: FAISS dense + BM25 sparse -> RRF merge -> period filter
-    R-->>A: passages tagged [Source: ...]
-    A->>OR: generate cited answer
+    R-->>A: passages numbered [n] (file, page)
+    A->>OR: generate answer citing [n]
     OR-->>A: streamed tokens
     A-->>F: SSE stream
+    M->>F: Sources footer (cited [n] verified against retrieved passages)
     M->>M: db.append_message (assistant)
-    M->>Mem: background thread: extract -> decide ops -> store
+    M->>Mem: background thread: extract facts -> replace-or-add
 ```
 
 ## Key decisions (why, not what — full detail in PLAN.md's Done section)
@@ -77,7 +78,17 @@ sequenceDiagram
 - **Period-exact metadata filter** for SEC filings — dense embeddings can't
   tell apart two quarters of near-identical MD&A boilerplate. See PLAN.md's
   "adjacent-quarter ambiguity" entry.
-- **Memory kept vector-only (ChromaDB), no entity graph** — the app was
+- **Citations are numbered and verified server-side** — the model cites `[n]`
+  against numbered retrieved passages; `CitationLog.footer()` builds the
+  Sources list from what was actually retrieved and flags unknown numbers, so a
+  hallucinated citation shows up as "unverified" instead of looking real.
+- **Instant/Deep is a user choice, not a heuristic** — one agent, two
+  configurations (model, passages per search, prompt); deep research later is
+  a third value, not a new system.
+- **One pipeline per data source**, sharing only a small retry/atomic-write/
+  resume helper — sources differ too much (EDGAR JSON + HTML→PDF vs arXiv API +
+  HTML/PDF) for a unified adapter framework to pay off.
+- **Memory kept vector-only (ChromaDB), no entity graph, no LLM update step** — the app was
   descoped to a single agent, which made cross-agent graph-expanded recall
   moot; ChromaDB alone already covers the Extract→Search→Update→Store loop.
   See PLAN.md's descope note.
