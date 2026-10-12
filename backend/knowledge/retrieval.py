@@ -16,7 +16,7 @@ from rank_bm25 import BM25Okapi
 
 logger = logging.getLogger(__name__)
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 INDEX_DIR = ROOT / "data" / "faiss_indexes"
 BM25_FILENAME = "bm25.pkl"
 RRF_K = 60  # standard Reciprocal Rank Fusion constant
@@ -120,7 +120,7 @@ def load_index(kb_slug: str) -> FAISS:
         index = load_index_or_none(kb_slug)
         if index is None:
             logger.error("no FAISS index for kb_slug=%s", kb_slug)
-            raise FileNotFoundError(f"No FAISS index for KB '{kb_slug}'. Run `python -m backend.offline_pipeline.ingest` first.")
+            raise FileNotFoundError(f"No FAISS index for KB '{kb_slug}'. Run `python -m backend.data_pipeline.ingest` first.")
         _loaded_indexes[kb_slug] = index
     return _loaded_indexes[kb_slug]
 

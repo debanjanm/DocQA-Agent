@@ -12,7 +12,7 @@ filing text is saved as .txt instead (no page numbers in citations then).
 
 Run:
     export SEC_EDGAR_CONTACT_EMAIL=you@example.com   # required by SEC
-    python -m backend.offline_pipeline.download_sec --tickers AAPL,MSFT --forms 10-Q,10-K \\
+    python -m backend.data_pipeline.download_sec --tickers AAPL,MSFT --forms 10-Q,10-K \\
         --start-year 2025 --end-year 2026 --kb sec-filings
 """
 
@@ -28,8 +28,8 @@ from pathlib import Path
 
 import requests
 
-from backend.logging_config import configure_logging
-from backend.offline_pipeline.common import (
+from backend.core.logging_config import configure_logging
+from backend.data_pipeline.common import (
     Manifest, atomic_write, html_to_text, looks_like_pdf, make_session,
     resolve_output_dir, write_sidecar,
 )
@@ -232,7 +232,7 @@ def main() -> None:
 
     logger.info("done: %d new, %d already done, %d failed -> %s", ok, skipped, failed, out_dir)
     if args.kb:
-        logger.info("next: python -m backend.offline_pipeline.ingest --kb %s", args.kb)
+        logger.info("next: python -m backend.data_pipeline.ingest --kb %s", args.kb)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 """ChromaDB vector store for memories.
 
 Ported from AIF-Remembrane's clients/chroma_client.py, with one real change:
-embeddings come from backend.retrieval.get_embeddings() (local
+embeddings come from backend.knowledge.retrieval.get_embeddings() (local
 sentence-transformers, 384-dim, free) instead of the OpenRouter embedding
 API — same model every other KB/eval in Shonku already uses.
 """

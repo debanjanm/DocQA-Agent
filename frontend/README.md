@@ -20,5 +20,4 @@ file is injected once by `app.py` and hot-reloads. `.streamlit/config.toml`
 holds the base theme colors and needs a Streamlit restart to change. For the
 louder variant, swap the four values noted in the CSS comment.
 
-Run: `scripts/run_frontend.sh` (backend must be up on :8000). The Next.js UI in
-`frontend-web/` talks to the same backend; use whichever you prefer.
+Run: `scripts/run_frontend.sh` (backend must be up on :8000).

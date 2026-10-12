@@ -1,6 +1,6 @@
 import pytest
 
-from backend import db
+from backend.core import db
 
 
 @pytest.fixture(autouse=True)
@@ -43,12 +43,12 @@ def test_append_message_bumps_updated_at():
 
 def test_list_conversations_filters():
     db.create_conversation("docqa", "kb", "hr-policies")
-    db.create_conversation("docqa", "kb", "sec_10q")
+    db.create_conversation("docqa", "kb", "sec-10q")
     db.create_conversation("docqa", "kb", "other-kb")
 
     assert len(db.list_conversations()) == 3
     assert len(db.list_conversations(agent_type="docqa")) == 3
-    assert len(db.list_conversations(source_ref="sec_10q")) == 1
+    assert len(db.list_conversations(source_ref="sec-10q")) == 1
     assert len(db.list_conversations(agent_type="docqa", source_ref="other-kb")) == 1
     assert len(db.list_conversations(agent_type="unused")) == 0
 

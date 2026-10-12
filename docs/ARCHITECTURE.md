@@ -8,18 +8,18 @@ live in [PLAN.md](PLAN.md)'s Done section — linked below, not duplicated.
 
 ```mermaid
 flowchart TD
-    FW["frontend-web (Next.js)"]
+    FW["frontend (Streamlit)"]
 
-    subgraph Backend["FastAPI (backend/online_pipeline/main.py)"]
+    subgraph Backend["FastAPI (backend/api/main.py)"]
         API["/chat, /conversations, /kbs"]
     end
 
     DocQA["docqa agent (backend/agents/docqa/)"]
 
     subgraph Shared["Shared backend modules"]
-        Retrieval["retrieval.py (FAISS+BM25 RRF)"]
+        Retrieval["knowledge/retrieval.py (FAISS+BM25 RRF)"]
         Memory["memory/ (extract + similarity replace, vector-only)"]
-        DB["db.py (SQLite)"]
+        DB["core/db.py (SQLite)"]
     end
 
     subgraph External
@@ -46,7 +46,7 @@ flowchart TD
 ```mermaid
 sequenceDiagram
     participant U as User
-    participant F as frontend-web
+    participant F as frontend
     participant M as main.py (/chat)
     participant Mem as MemoryManager
     participant A as docqa agent

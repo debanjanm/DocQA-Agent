@@ -10,9 +10,9 @@ from langchain_core.tools import tool
 from langchain_openai import ChatOpenAI
 
 from backend.agents.docqa.citations import CitationLog, source_label
-from backend.config import get_router_config
-from backend.kb import list_kb_documents
-from backend.retrieval import search
+from backend.core.config import get_router_config
+from backend.knowledge.kb import list_kb_documents
+from backend.knowledge.retrieval import search
 
 logger = logging.getLogger(__name__)
 

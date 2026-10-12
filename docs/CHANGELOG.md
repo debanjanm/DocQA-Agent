@@ -22,6 +22,11 @@ verified live) stays in [PLAN.md](PLAN.md) — this file is the terse index.
   backend without it)
 
 ### Changed
+- Grouped the loose `backend/` modules: `config.py`, `logging_config.py`, `db.py` → `backend/core/`;
+  `kb.py`, `retrieval.py` → `backend/knowledge/`
+- Renamed `backend/online_pipeline` → `backend/api`, `backend/offline_pipeline` →
+  `backend/data_pipeline`, and the `sec_10q` KB → `sec-10q` (hyphenated like every other
+  slug; entries below and in PLAN.md keep the old names as history)
 - Streamlit UI restyled Neobrutalist (`frontend/neobrutalism.css` + `.streamlit/config.toml`)
 - Streamlit UI restored (`frontend/app.py`, `scripts/run_frontend.sh`; the Next.js launcher is now `run_frontend_next.sh`) rebuilt for the
   single-agent app: Chat with KB picker + Instant/Deep, and a Knowledge Bases
@@ -31,6 +36,7 @@ verified live) stays in [PLAN.md](PLAN.md) — this file is the terse index.
   decision
 
 ### Removed
+- Next.js frontend (`frontend-web/`) and `run_frontend_next.sh` — Streamlit is the only UI
 - Data Analyst agent (`backend/agents/data_analyst/`) — tabular-data work now
   lives in a separate dedicated repo. Also removed its only touchpoints:
   `/datasets`, `/uploads`, `/charts/{filename}` endpoints, the frontend's

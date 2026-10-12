@@ -9,9 +9,9 @@ from pathlib import Path
 
 import yaml
 
-from backend.offline_pipeline.loaders import SUPPORTED_EXTENSIONS
+from backend.data_pipeline.loaders import SUPPORTED_EXTENSIONS
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 KB_DATA_DIR = ROOT / "data" / "kbs"
 FAISS_INDEX_DIR = ROOT / "data" / "faiss_indexes"
 

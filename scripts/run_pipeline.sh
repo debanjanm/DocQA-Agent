@@ -24,4 +24,4 @@ esac
 
 ensure_venv
 if [ -f .env ]; then set -a; source .env; set +a; fi
-exec python -m "backend.offline_pipeline.$module" "$@"
+exec python -m "backend.data_pipeline.$module" "$@"

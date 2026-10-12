@@ -8,7 +8,7 @@ and a <name>.meta.json sidecar (abs-page URL, authors, ...) that ingestion
 merges into chunk metadata so answers can link back to the paper.
 
 Run:
-    python -m backend.offline_pipeline.download_arxiv --topic "diffusion models" --count 10 --kb papers
+    python -m backend.data_pipeline.download_arxiv --topic "diffusion models" --count 10 --kb papers
 """
 
 import argparse
@@ -18,8 +18,8 @@ from pathlib import Path
 
 import arxiv
 
-from backend.logging_config import configure_logging
-from backend.offline_pipeline.common import (
+from backend.core.logging_config import configure_logging
+from backend.data_pipeline.common import (
     Manifest, atomic_write, html_to_text, looks_like_pdf, make_session,
     resolve_output_dir, write_sidecar,
 )
@@ -119,7 +119,7 @@ def main() -> None:
     out_dir = resolve_output_dir(args.kb, OUTPUT_DIR / _clean_filename(args.topic))
     download_topic(args.topic, args.count, out_dir)
     if args.kb:
-        logger.info("next: python -m backend.offline_pipeline.ingest --kb %s", args.kb)
+        logger.info("next: python -m backend.data_pipeline.ingest --kb %s", args.kb)
 
 
 if __name__ == "__main__":

@@ -6,9 +6,9 @@ so the eval loop itself (recall@k, MRR) is new.
 
 Deliberately reuses Shonku's existing pipeline instead of building a parallel
 one: the fetched corpus becomes a normal KB under data/kbs/ragbench-eval/,
-ingested via the unchanged `backend.offline_pipeline.ingest` (same FAISS+BM25
+ingested via the unchanged `backend.data_pipeline.ingest` (same FAISS+BM25
 hybrid index everything else uses), then scored with the unchanged
-`backend.retrieval.search()` — this evaluates the real retrieval path, not a
+`backend.knowledge.retrieval.search()` — this evaluates the real retrieval path, not a
 simulation of it.
 
 Relevance is judged at paper level (did the correct paper's chunk appear in
@@ -16,12 +16,12 @@ the top-k), not exact section — ingestion re-chunks freely by character
 count, so section-level ground truth doesn't survive that process anyway.
 
 Run:
-    python -m backend.offline_pipeline.eval_retrieval --fetch
+    python -m backend.data_pipeline.eval_retrieval --fetch
         # downloads a slice of open_ragbench, builds data/kbs/ragbench-eval/
-    python -m backend.offline_pipeline.ingest --kb ragbench-eval
+    python -m backend.data_pipeline.ingest --kb ragbench-eval
         # normal ingest — builds the FAISS+BM25 index like any other KB
-    python -m backend.offline_pipeline.eval_retrieval --run
-        # scores backend.retrieval.search() against the ground truth
+    python -m backend.data_pipeline.eval_retrieval --run
+        # scores backend.knowledge.retrieval.search() against the ground truth
 """
 
 import argparse
@@ -29,9 +29,9 @@ import json
 import logging
 from pathlib import Path
 
-from backend.kb import KB_DATA_DIR
-from backend.logging_config import configure_logging
-from backend.retrieval import search
+from backend.knowledge.kb import KB_DATA_DIR
+from backend.core.logging_config import configure_logging
+from backend.knowledge.retrieval import search
 
 logger = logging.getLogger(__name__)
 
@@ -120,7 +120,7 @@ def fetch() -> None:
         "wrote %d eval queries (with a relevant paper in the selected slice) to %s",
         len(eval_queries), EVAL_QUERIES_PATH,
     )
-    logger.info("next: python -m backend.offline_pipeline.ingest --kb %s", KB_SLUG)
+    logger.info("next: python -m backend.data_pipeline.ingest --kb %s", KB_SLUG)
 
 
 def run_eval() -> None:

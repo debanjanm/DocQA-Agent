@@ -5,9 +5,9 @@ files have their chunks deleted from the index. State lives in
 faiss_indexes/<slug>/manifest.json alongside the index itself.
 
 Run:
-    python -m backend.offline_pipeline.ingest                 # all KBs, incremental
-    python -m backend.offline_pipeline.ingest --kb hr-policies # just this KB
-    python -m backend.offline_pipeline.ingest --rebuild        # wipe + full re-embed
+    python -m backend.data_pipeline.ingest                 # all KBs, incremental
+    python -m backend.data_pipeline.ingest --kb hr-policies # just this KB
+    python -m backend.data_pipeline.ingest --rebuild        # wipe + full re-embed
 """
 
 import argparse
@@ -22,11 +22,11 @@ from pathlib import Path
 from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-from backend.kb import KnowledgeBase, KB_DATA_DIR, list_knowledge_bases
-from backend.logging_config import configure_logging
-from backend.offline_pipeline.common import sidecar_path
-from backend.offline_pipeline.loaders import SUPPORTED_EXTENSIONS, load_source_file
-from backend.retrieval import INDEX_DIR, get_embeddings, load_index_or_none, save_bm25, save_index
+from backend.knowledge.kb import KnowledgeBase, KB_DATA_DIR, list_knowledge_bases
+from backend.core.logging_config import configure_logging
+from backend.data_pipeline.common import sidecar_path
+from backend.data_pipeline.loaders import SUPPORTED_EXTENSIONS, load_source_file
+from backend.knowledge.retrieval import INDEX_DIR, get_embeddings, load_index_or_none, save_bm25, save_index
 from langchain_community.vectorstores import FAISS
 
 logger = logging.getLogger(__name__)

@@ -1,6 +1,6 @@
 from langchain_core.documents import Document
 
-from backend.retrieval import _filter_by_period, _parse_query_period, _rrf_merge, tokenize
+from backend.knowledge.retrieval import _filter_by_period, _parse_query_period, _rrf_merge, tokenize
 
 
 def test_tokenize_drops_stopwords_and_lowercases():

@@ -7,7 +7,7 @@ get grounded answers with numbered citations (file + page + source link)
 searches more, cross-checks every claim) per message.
 
 Stack: `deepagents` (LangGraph) agent, OpenRouter for generation, FastAPI
-backend, Next.js frontend. Hybrid retrieval — FAISS (local, file-based
+backend, Streamlit frontend. Hybrid retrieval — FAISS (local, file-based
 dense/semantic search) + BM25 (sparse/keyword), merged via Reciprocal Rank
 Fusion — with local sentence-transformers embeddings, no external key
 needed for retrieval itself. Conversations persist in a local SQLite file
@@ -34,7 +34,6 @@ design decisions and why: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 ```bash
 scripts/run_backend.sh      # creates .venv + installs deps; needs a repo-root .env with OPENROUTER_API_KEY (API on :8000)
 scripts/run_frontend.sh     # Streamlit UI (UI on :8501)
-scripts/run_frontend_next.sh  # optional Next.js UI instead: installs npm deps on first run (UI on :3000)
 scripts/run_pipeline.sh     # data pipelines: sec | arxiv | ingest — run with no args for usage
 ```
 
@@ -44,18 +43,17 @@ Each script is idempotent: deps reinstall only when `requirements.txt` /
 ```bash
 python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
 # create .env in the repo root with OPENROUTER_API_KEY (variables listed in .env.example)
-python -m backend.offline_pipeline.ingest              # build/update FAISS indexes from data/kbs
-uvicorn backend.online_pipeline.main:app --reload      # backend on :8000
-cd frontend-web && npm install && npm run dev          # Next.js frontend on :3000
-streamlit run frontend/app.py                          # or the Streamlit frontend on :8501
+python -m backend.data_pipeline.ingest              # build/update FAISS indexes from data/kbs
+uvicorn backend.api.main:app --reload      # backend on :8000
+streamlit run frontend/app.py                          # frontend on :8501
 ```
 
 ## Ingestion (offline pipeline)
 
 ```bash
-python -m backend.offline_pipeline.ingest                     # all KBs, incremental (skips unchanged files)
-python -m backend.offline_pipeline.ingest --kb hr-policies     # just one KB (repeatable: --kb a --kb b)
-python -m backend.offline_pipeline.ingest --rebuild            # wipe + fully re-embed the selected KB(s)
+python -m backend.data_pipeline.ingest                     # all KBs, incremental (skips unchanged files)
+python -m backend.data_pipeline.ingest --kb hr-policies     # just one KB (repeatable: --kb a --kb b)
+python -m backend.data_pipeline.ingest --rebuild            # wipe + fully re-embed the selected KB(s)
 ```
 
 Re-embeds only new/changed files (tracked via content hash in
@@ -70,7 +68,7 @@ Supported source file types: `.md`, `.txt`, `.pdf`, `.docx`.
 ### Data pipelines (one per source)
 
 Each source has its own pipeline; they share only a small helper
-(`offline_pipeline/common.py`: retrying HTTP session, atomic writes, resume
+(`data_pipeline/common.py`: retrying HTTP session, atomic writes, resume
 ledger, metadata sidecars). Every pipeline retries with backoff, resumes on
 rerun (`download_manifest.json`), never leaves partial files, and writes a
 `<doc>.meta.json` sidecar (source URL, period, ...) that ingestion merges
@@ -82,9 +80,9 @@ separate step.
 
 ```bash
 export SEC_EDGAR_CONTACT_EMAIL=you@example.com   # required by SEC EDGAR
-python -m backend.offline_pipeline.download_sec --tickers AAPL,MSFT --forms 10-Q,10-K \
+python -m backend.data_pipeline.download_sec --tickers AAPL,MSFT --forms 10-Q,10-K \
     --start-year 2025 --end-year 2026 --kb sec-filings
-python -m backend.offline_pipeline.ingest --kb sec-filings
+python -m backend.data_pipeline.ingest --kb sec-filings
 ```
 
 Tickers resolve to CIKs automatically. Filings convert to PDF via headless
@@ -96,7 +94,7 @@ which the exact-period retrieval filter relies on.
 #### arXiv papers
 
 ```bash
-python -m backend.offline_pipeline.download_arxiv --topic "retrieval augmented generation" --count 10 --kb papers
+python -m backend.data_pipeline.download_arxiv --topic "retrieval augmented generation" --count 10 --kb papers
 ```
 
 Searches arXiv by topic, saves each paper as plain text (full-text HTML
@@ -106,12 +104,12 @@ stripped) or, if no full-text HTML exists, the validated PDF. Without
 ### Evaluating retrieval quality
 
 ```bash
-python -m backend.offline_pipeline.eval_retrieval --fetch   # builds data/kbs/ragbench-eval/
-python -m backend.offline_pipeline.ingest --kb ragbench-eval
-python -m backend.offline_pipeline.eval_retrieval --run      # Recall@k + MRR against ground truth
+python -m backend.data_pipeline.eval_retrieval --fetch   # builds data/kbs/ragbench-eval/
+python -m backend.data_pipeline.ingest --kb ragbench-eval
+python -m backend.data_pipeline.eval_retrieval --run      # Recall@k + MRR against ground truth
 ```
 
-Scores `backend.retrieval.search()` against Vectara's `open_ragbench` benchmark
+Scores `backend.knowledge.retrieval.search()` against Vectara's `open_ragbench` benchmark
 (real queries + ground-truth relevant papers) — the same FAISS+BM25 hybrid
 path every KB uses, not a separate simulation. Defaults to a 50-paper slice
 (`MAX_PAPERS` in the script) for a fast/cheap run.
@@ -124,7 +122,7 @@ per turn, vector-only (no entity graph, no LLM update-decision step):
 1. **Extract** — after each chat turn, an LLM (`LLM_MODEL` env var) pulls durable
    facts from the exchange (preferences, biographical details, corrections)
 2. **Store** — embeds each fact (local `sentence-transformers/all-MiniLM-L6-v2`,
-   same model `backend/retrieval.py` uses — no OpenRouter embedding cost); if it's
+   same model `backend/knowledge/retrieval.py` uses — no OpenRouter embedding cost); if it's
    near-identical to an existing memory (similarity ≥ `DEDUPE_THRESHOLD`) it
    replaces that memory (newest wins — this is how corrections work), otherwise it's
    added to ChromaDB (`CHROMA_PERSIST_PATH`, scratch, gitignored)
@@ -144,7 +142,7 @@ yet for viewing/deleting stored memories (see [docs/PLAN.md](docs/PLAN.md)).
 
 ## Adding a Knowledge Base
 
-Easiest: `frontend-web`'s **Knowledge Bases** tab — create, upload documents,
+Easiest: the UI's **Knowledge Bases** page — create, upload documents,
 click **Ingest now**, delete — no CLI needed.
 
 Or by hand:
@@ -155,7 +153,7 @@ Or by hand:
    description: What this KB covers.
    ```
 2. Drop source files (`.md`/`.txt`/`.pdf`/`.docx`) into `data/kbs/<slug>/`.
-3. Run `python -m backend.offline_pipeline.ingest --kb <slug>`.
+3. Run `python -m backend.data_pipeline.ingest --kb <slug>`.
 
 No code changes or backend restart needed — `/kbs` picks up new KBs live
 either way.
@@ -164,11 +162,13 @@ either way.
 
 ```
 backend/
-  kb.py               # KB registry, scans data/kbs/*/kb.yaml
-  retrieval.py         # hybrid FAISS+BM25 search (RRF merge), local embeddings
-  db.py                 # SQLite conversation/message persistence
-  config.py               # easy/hard model names (instant -> easy, deep -> hard)
-  logging_config.py        # logging setup
+  core/
+    config.py             # easy/hard model names (instant -> easy, deep -> hard)
+    logging_config.py     # logging setup
+    db.py                 # SQLite conversation/message persistence
+  knowledge/
+    kb.py                 # KB registry, scans data/kbs/*/kb.yaml, KB CRUD
+    retrieval.py          # hybrid FAISS+BM25 search (RRF merge), local embeddings
   memory/                    # long-term memory (Extract->Search->Update->Store, vector-only)
     manager.py                  # orchestrator, called from main.py before/after each chat turn
     chroma_store.py               # vector store (local embeddings, data/chroma/)
@@ -178,25 +178,18 @@ backend/
     agent.py              # deepagents agent + KB retrieval tool
     citations.py           # per-turn [n] numbering + verified Sources footer
     skills/sec-filing-periods/  # deepagents Agent Skill for cross-quarter comparisons
-  offline_pipeline/
+  data_pipeline/
     loaders.py               # file-type -> document loader dispatch
     ingest.py                  # incremental ingestion CLI
     common.py                    # shared by the pipelines: retry session, atomic write, manifest, sidecar
     download_sec.py              # SEC EDGAR pipeline (ticker->filings->PDF/text, resumable)
     download_arxiv.py            # arXiv pipeline (HTML->text, PDF fallback, resumable)
     eval_retrieval.py            # Recall@k/MRR eval against open_ragbench
-  online_pipeline/
+  api/
     main.py   # FastAPI app: /kbs (+ CRUD: create/delete a KB, list/upload/delete
                # its documents, trigger ingest), /conversations, /chat
 frontend/
   app.py          # Streamlit UI: Chat (KB picker, Instant/Deep) + Knowledge Bases admin
-frontend-web/
-  app/          # Next.js app router: page.tsx (Suspense wrapper) -> chat-app.tsx (chat,
-                #   all state/logic), kbs/page.tsx (Knowledge Base admin tab)
-  components/   # source-picker (KB picker), conversation-history, chat-messages,
-                #   chat-input, top-nav, kb-list, kb-detail, kb-create-dialog,
-                #   ui/ (shadcn primitives)
-  lib/          # api.ts (fetch wrappers + the SSE streamChat() client), types.ts
 docs/
   PLAN.md          # roadmap: done / next / production-readiness phases
   CHANGELOG.md     # terse per-commit index, points back into PLAN.md for detail

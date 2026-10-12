@@ -3,8 +3,8 @@ import os
 
 import pytest
 
-from backend.offline_pipeline import common, download_arxiv, download_sec
-from backend.offline_pipeline.ingest import _load_sidecar
+from backend.data_pipeline import common, download_arxiv, download_sec
+from backend.data_pipeline.ingest import _load_sidecar
 
 BLOCK = {
     "form": ["10-Q", "8-K", "10-Q", "10-K", "10-Q"],

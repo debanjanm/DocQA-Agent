@@ -140,7 +140,7 @@ def resolve_output_dir(kb_slug: str | None, default: Path) -> Path:
     otherwise the scratch dir. Ingestion is still a separate, explicit step."""
     if not kb_slug:
         return default
-    from backend.kb import KB_DATA_DIR, create_kb, get_kb
+    from backend.knowledge.kb import KB_DATA_DIR, create_kb, get_kb
 
     try:
         get_kb(kb_slug)
