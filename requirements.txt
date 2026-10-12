@@ -1,22 +1,15 @@
+# ETL (extract/transform/load) dependencies live in etl/requirements.txt
+-r etl/requirements.txt
+
+# Backend + UI
 fastapi
 uvicorn[standard]
 python-multipart
 streamlit
 langchain
 langchain-openai
-langchain-community
-langchain-huggingface
-langchain-text-splitters
 deepagents
-faiss-cpu
-sentence-transformers
-python-dotenv
-requests
-pyyaml
-pypdf
-docx2txt
-rank-bm25
 chromadb
+python-dotenv
 huggingface_hub
-arxiv
 pytest
