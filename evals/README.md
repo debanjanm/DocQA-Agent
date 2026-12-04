@@ -30,6 +30,11 @@ Also broken down by question type and table vs text. Misses are listed in the re
 means the right file, not that the passage holds the answer. Answer text is unused; an
 LLM-judged answer eval would be a separate mode.
 
+### `custom.py` — your own questions
+
+`python -m evals.custom --kb <slug> --questions q.jsonl` scores `search()` on any KB from a JSONL of
+`{"question", "expected": [file stems], "type"}` rows. Format and metrics are in the module docstring.
+
 ### `--agent`: Instant vs Deep on the real agent
 
 ```bash
