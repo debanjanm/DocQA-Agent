@@ -13,7 +13,7 @@ human-reviewed questions, MIT licensed. No LLM, no API key.
 scripts/run_eval.sh fetch                                         # data/raw/docugami/
 scripts/run_etl.sh transform --src data/raw/docugami --kb sec-10q-eval
 scripts/run_etl.sh load --kb sec-10q-eval
-scripts/run_eval.sh run [--k 10]                                  # report: data/raw/docugami/report.json
+scripts/run_eval.sh run [--k 10]                                  # report: artifacts/docugami_report.json
 ```
 
 **Ground truth.** The files named on each answer's `SOURCE(S):` line (193 of 195 questions
@@ -30,6 +30,11 @@ Also broken down by question type and table vs text. Misses are listed in the re
 means the right file, not that the passage holds the answer. Answer text is unused; an
 LLM-judged answer eval would be a separate mode.
 
+### `custom.py` — your own questions
+
+`python -m evals.custom --kb <slug> --questions q.jsonl` scores `search()` on any KB from a JSONL of
+`{"question", "expected": [file stems], "type"}` rows. Format and metrics are in the module docstring.
+
 ### `--agent`: Instant vs Deep on the real agent
 
 ```bash
@@ -39,7 +44,7 @@ scripts/run_eval.sh run --agent [--sample 30] [--modes instant,deep] [--type "Mu
 Runs `make_kb_agent` on an evenly spaced sample of one question type and records every `search()` the
 agent makes (the module's `search` is wrapped during the run; `backend/` is not changed). Needs
 `OPENROUTER_API_KEY` in the environment (or in `.env`, which the script reads but never writes) and
-costs tokens: about `--sample` x number of modes model runs. Report: `data/raw/docugami/agent_report.json`.
+costs tokens: about `--sample` x number of modes model runs. Report: `artifacts/docugami_agent_report.json`.
 
 - `avg_searches`: searches per question (does Deep search more than Instant?)
 - `retrieved_all`: every expected file appeared in some search's results

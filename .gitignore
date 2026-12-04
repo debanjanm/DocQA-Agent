@@ -10,6 +10,7 @@ venv/
 *.pdf
 *.jpg
 data/
+artifacts/
 .DS_Store
 .pytest_cache/
 .agents/

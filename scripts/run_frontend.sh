@@ -6,4 +6,5 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
 
 ensure_venv
-exec streamlit run frontend/app.py --server.port "${STREAMLIT_PORT:-8501}" "$@"
+cd frontend  # Streamlit reads .streamlit/config.toml from the working directory
+exec streamlit run app.py --server.port "${STREAMLIT_PORT:-8501}" "$@"

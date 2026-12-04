@@ -208,6 +208,8 @@ evals/                      # offline batch evals; imports backend + etl, nothin
   ragbench.py             # Vectara open_ragbench retrieval eval (parked)
 frontend/
   app.py          # Streamlit UI: Chat (KB picker, Instant/Deep) + Knowledge Bases admin
+  .streamlit/     # Streamlit theme (the run script starts from frontend/)
+artifacts/          # generated eval reports (git-ignored)
 docs/
   PLAN.md          # roadmap: done / next / production-readiness phases
   CHANGELOG.md     # terse per-commit index, points back into PLAN.md for detail
