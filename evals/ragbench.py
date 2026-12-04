@@ -38,7 +38,7 @@ logger = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parent.parent
 DOWNLOAD_DIR = ROOT / "data" / "raw" / "ragbench_download"
 EVAL_QUERIES_PATH = ROOT / "data" / "raw" / "ragbench_eval_queries.json"
-EVAL_REPORT_PATH = ROOT / "data" / "raw" / "ragbench_eval_report.json"
+EVAL_REPORT_PATH = ROOT / "artifacts" / "ragbench_eval_report.json"
 KB_SLUG = "ragbench-eval"
 
 REPO_ID = "vectara/open_ragbench"
@@ -152,6 +152,7 @@ def run_eval() -> None:
         "recall_at_k": {k: round(hits_at_k[k] / n, 4) for k in K_VALUES},
         "mrr": round(sum(reciprocal_ranks) / n, 4),
     }
+    EVAL_REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
     EVAL_REPORT_PATH.write_text(json.dumps(report, indent=2))
 
     logger.info("=== Retrieval eval: %s (%d queries) ===", KB_SLUG, n)

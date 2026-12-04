@@ -29,9 +29,10 @@ logger = logging.getLogger(__name__)
 
 KB_SLUG = "sec-10q-eval"
 RAW = RAW_DIR / "docugami"
+ARTIFACTS = RAW_DIR.parent.parent / "artifacts"
 QNA_CSV = RAW / "qna_data.csv"
-REPORT = RAW / "report.json"
-AGENT_REPORT = RAW / "agent_report.json"
+REPORT = ARTIFACTS / "docugami_report.json"
+AGENT_REPORT = ARTIFACTS / "docugami_agent_report.json"
 BASE_URL = "https://raw.githubusercontent.com/docugami/KG-RAG-datasets/main/sec-10-q/data/v1"
 TICKERS = ("AAPL", "AMZN", "INTC", "MSFT", "NVDA")
 PERIODS = ("2022 Q3", "2023 Q1", "2023 Q2", "2023 Q3")
@@ -120,6 +121,7 @@ def run(k: int) -> None:
         groups[f"chunk: {r['chunk']}"].append(r)
     report = {name: summarize(rs) for name, rs in groups.items()}
     report["misses"] = [{"question": r["question"], "expected": sorted(r["expected"])} for r in results if not r["first_hit"]]
+    REPORT.parent.mkdir(parents=True, exist_ok=True)
     REPORT.write_text(json.dumps(report, indent=2))
 
     cols = [f"recall@{c}" for c in CUTOFFS if c <= k] + ["mrr"] + [f"all_covered@{c}" for c in CUTOFFS if c <= k]
@@ -205,6 +207,7 @@ def run_agent(modes: list[str], sample: int, qtype: str) -> None:
             rows.append(row)
             logger.info("[%s %d/%d] searches=%d retrieved_all=%s cited_all=%s", mode, i, len(questions), row["searches"], row["retrieved_all"], row["cited_all"])
         report[mode] = summarize_agent(rows)
+    AGENT_REPORT.parent.mkdir(parents=True, exist_ok=True)
     AGENT_REPORT.write_text(json.dumps(report, indent=2))
 
     cols = ["n", "avg_searches", "retrieved_all", "cited_all", "cited_any", "errors"]

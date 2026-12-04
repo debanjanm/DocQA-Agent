@@ -9,7 +9,7 @@ One JSON object per line:
 `expected` lists file stems (the source filename without extension) that hold the answer;
 `type` is optional and adds a per-type breakdown. Scoring is the same as evals.retrieval
 (recall@k, MRR, all_covered@k, file-level), run through the real `search()`. No LLM.
-Report: data/raw/custom_report.json.
+Report: artifacts/custom_report.json.
 """
 
 import argparse
@@ -23,7 +23,7 @@ from etl.paths import RAW_DIR
 from evals.retrieval import CUTOFFS, score, summarize
 
 logger = logging.getLogger(__name__)
-REPORT = RAW_DIR / "custom_report.json"
+REPORT = RAW_DIR.parent.parent / "artifacts" / "custom_report.json"
 
 
 def load_questions(path: Path) -> list[dict]:
