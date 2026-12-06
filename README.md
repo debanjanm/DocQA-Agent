@@ -1,5 +1,7 @@
 # DocQA Agent
 
+[![CI](https://github.com/debanjanm/DocQA-Agent/actions/workflows/ci.yml/badge.svg)](https://github.com/debanjanm/DocQA-Agent/actions/workflows/ci.yml)
+
 Chat with a curated knowledge base. Pick a Knowledge Base, ask questions,
 get grounded answers with numbered citations (file + page + source link)
 — powered by hybrid retrieval and a minimal long-term memory. Choose
