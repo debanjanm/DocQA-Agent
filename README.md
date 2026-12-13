@@ -50,6 +50,13 @@ uvicorn backend.app.main:app --reload      # backend on :8000
 streamlit run frontend/app.py                          # frontend on :8501
 ```
 
+Other ways in:
+
+- **Docker:** `docker compose -f docker/docker-compose.yml up --build` runs backend and UI
+  (see [docker/README.md](docker/README.md)).
+- **No server at all:** `python -m examples.ask --kb hr-policies "How many PTO days do I get?"`
+  ([examples/](examples/)), or explore step by step in [notebooks/](notebooks/).
+
 ## Ingestion (offline pipeline)
 
 ```bash
@@ -179,6 +186,7 @@ ai/                         # agent + retrieval + memory; imports etl, never bac
   retrieval.py            # query-time hybrid search: period filter, RRF merge, index cache
   agent/
     agent.py              # deepagents agent + KB retrieval tool
+    run.py                # stream_answer() / answer(): run the agent without the web stack
     citations.py          # per-turn [n] numbering + verified Sources footer
     errors.py             # user-facing messages for LLM/provider failures
     skills/sec-filing-periods/  # deepagents Agent Skill for cross-quarter comparisons
@@ -210,6 +218,11 @@ evals/                      # offline batch evals; imports ai + etl, nothing imp
   ragbench.py             # Vectara open_ragbench retrieval eval (parked)
 frontend/
   app.py          # Streamlit UI: Chat (KB picker, Instant/Deep) + Knowledge Bases admin
+examples/                   # run search or the agent from the CLI, no backend/UI
+  search.py  ask.py       # python -m examples.search | examples.ask --kb <slug> "question"
+notebooks/                  # explore in-process: retrieval, agent modes + tool trace, eval results
+docker/
+  Dockerfile  docker-compose.yml   # backend + UI containers, data/ mounted from host
 docs/
   PLAN.md          # roadmap: done / next / production-readiness phases
   CHANGELOG.md     # terse per-commit index, points back into PLAN.md for detail

@@ -23,11 +23,11 @@ jobs:
       - name: Lint (ruff)
         run: ruff check .
       - name: Type check (mypy)
-        run: mypy ai backend etl evals frontend scripts
+        run: mypy ai backend etl evals examples frontend scripts
       - name: File length limit (400 lines)
         run: python scripts/check_file_length.py
       - name: Security scan (bandit)
-        run: bandit -q -r ai backend etl evals frontend -c pyproject.toml
+        run: bandit -q -r ai backend etl evals examples frontend -c pyproject.toml
       - name: Tests with coverage
         run: pytest -q --cov --cov-report=term --cov-report=xml
       - name: Dependency audit (pip-audit)

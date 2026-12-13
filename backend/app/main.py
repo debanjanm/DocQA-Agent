@@ -12,14 +12,13 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
-from langchain_core.messages import AIMessageChunk
 from pydantic import BaseModel
 
 load_dotenv(Path(__file__).resolve().parent.parent.parent / ".env")
 
-from ai.agent.agent import make_kb_agent  # noqa: E402
 from ai.agent.citations import CitationLog  # noqa: E402
 from ai.agent.errors import friendly_error  # noqa: E402
+from ai.agent.run import stream_answer  # noqa: E402
 from ai.memory import get_memory_manager  # noqa: E402
 from ai.memory.models import MemoryScope  # noqa: E402
 from backend.app import db  # noqa: E402
@@ -219,21 +218,12 @@ def chat(req: ChatRequest):
         chunk_count = 0
         parts: list[str] = []
         try:
-            agent = make_kb_agent(source_ref, memory_context=memory_context, mode=req.mode, citations=citations)
-            for chunk, _metadata in agent.stream({"messages": messages}, stream_mode="messages"):
-                if not isinstance(chunk, AIMessageChunk):
-                    continue
-                text = chunk.content
-                if isinstance(text, list):
-                    text = "".join(part.get("text", "") for part in text if isinstance(part, dict) and part.get("type") == "text")
-                if text:
-                    chunk_count += 1
-                    parts.append(text)
-                    yield f"data: {json.dumps({'delta': text})}\n\n"
-            footer = citations.footer("".join(parts))
-            if footer:
-                parts.append(footer)
-                yield f"data: {json.dumps({'delta': footer})}\n\n"
+            for text in stream_answer(
+                source_ref, messages, mode=req.mode, memory_context=memory_context, citations=citations
+            ):
+                chunk_count += 1
+                parts.append(text)
+                yield f"data: {json.dumps({'delta': text})}\n\n"
             full_text = "".join(parts)
             if full_text:
                 db.append_message(req.conversation_id, "assistant", full_text)

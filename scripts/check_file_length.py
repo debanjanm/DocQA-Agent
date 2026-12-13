@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 LIMIT = 400
-ROOTS = ("ai", "backend", "etl", "evals", "frontend", "scripts", "tests")
+ROOTS = ("ai", "backend", "etl", "evals", "examples", "frontend", "scripts", "tests")
 
 
 def main() -> int:

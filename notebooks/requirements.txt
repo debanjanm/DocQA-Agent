@@ -1,0 +1,4 @@
+# Extra packages for the notebooks, on top of the app's own requirements.
+-r ../requirements.txt
+jupyterlab
+matplotlib
