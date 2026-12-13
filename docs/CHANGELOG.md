@@ -8,6 +8,10 @@ verified live) stays in [PLAN.md](PLAN.md) — this file is the terse index.
 ## [Unreleased]
 
 ### Changed
+- Clean-code standard (see [CONTRIBUTING.md](../CONTRIBUTING.md)): black formatting, isort-rule
+  imports, type hints and Google-style docstrings on every function, cognitive complexity ≤ 15
+  (complexipy), section dividers in multi-part modules. All enforced in CI except dividers;
+  `scripts/check.sh` runs every gate locally. Four over-complex functions split into helpers.
 - Restructured to match Agentic-IDP: agent, retrieval, memory and model config moved from
   `backend/` into a new top-level `ai/` package; the FastAPI app, SQLite store and logging setup
   live in `backend/app/`. Layering `etl <- ai <- backend` is enforced by `tests/test_boundaries.py`.

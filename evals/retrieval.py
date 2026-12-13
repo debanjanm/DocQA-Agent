@@ -1,5 +1,6 @@
-"""Offline retrieval eval on Docugami's sec-10-q set (MIT): 20 quarterly-report PDFs for
-AAPL/AMZN/INTC/MSFT/NVDA and 195 human-reviewed questions.
+"""Offline retrieval eval on Docugami's sec-10-q set (MIT).
+
+20 quarterly-report PDFs for AAPL/AMZN/INTC/MSFT/NVDA and 195 human-reviewed questions.
 
 Scores the real `ai.retrieval.search()` against the files each answer was
 written from. No LLM, no API key. The PDFs go through the normal ETL into their own KB
@@ -22,11 +23,15 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+from langchain_core.documents import Document
+
 from etl.common import atomic_write, looks_like_pdf, make_session
 from etl.logging_config import configure_logging
 from etl.paths import RAW_DIR
 
 logger = logging.getLogger(__name__)
+
+# ── Config ───────────────────────────────────────────────────────────────────
 
 KB_SLUG = "sec-10q-eval"
 RAW = RAW_DIR / "docugami"
@@ -43,6 +48,9 @@ _PDF_NAME_RE = re.compile(r"\d{4} Q\d [A-Z]+(?=\.pdf)")
 _STEM_RE = re.compile(r"\d{4} Q\d [A-Z]+")
 
 
+# ── Questions ────────────────────────────────────────────────────────────────
+
+
 def expected_sources(answer: str) -> set[str]:
     """File stems named on the answer's `SOURCE(S):` line, e.g. {'2023 Q3 AAPL'}."""
     match = _SOURCES_RE.search(answer)
@@ -50,14 +58,22 @@ def expected_sources(answer: str) -> set[str]:
 
 
 def load_questions(path: Path = QNA_CSV) -> list[dict]:
+    """Read the sec-10-q questions with their expected source files."""
     with open(path, encoding="utf-8-sig", newline="") as f:
         rows = list(csv.DictReader(f))
     questions = [
-        {"question": r["Question"], "type": r["Question Type"], "chunk": r["Source Chunk Type"],
-         "expected": expected_sources(r["Answer"])}
+        {
+            "question": r["Question"],
+            "type": r["Question Type"],
+            "chunk": r["Source Chunk Type"],
+            "expected": expected_sources(r["Answer"]),
+        }
         for r in rows
     ]
     return [q for q in questions if q["expected"]]  # 2 of 195 answers name no source file
+
+
+# ── Scoring ──────────────────────────────────────────────────────────────────
 
 
 def score(retrieved: list[str], expected: set[str]) -> dict:
@@ -73,15 +89,22 @@ def score(retrieved: list[str], expected: set[str]) -> dict:
 
 
 def summarize(results: list[dict]) -> dict:
+    """Recall@k, MRR and all-covered@k over a set of scored questions."""
     n = len(results)
     out = {"n": n, "mrr": round(sum(1 / r["first_hit"] for r in results if r["first_hit"]) / n, 4)}
     for k in CUTOFFS:
         out[f"recall@{k}"] = round(sum(1 for r in results if r["first_hit"] and r["first_hit"] <= k) / n, 4)
-        out[f"all_covered@{k}"] = round(sum(1 for r in results if r["all_covered_at"] and r["all_covered_at"] <= k) / n, 4)
+        out[f"all_covered@{k}"] = round(
+            sum(1 for r in results if r["all_covered_at"] and r["all_covered_at"] <= k) / n, 4
+        )
     return out
 
 
+# ── Retrieval eval ───────────────────────────────────────────────────────────
+
+
 def fetch() -> None:
+    """Download the sec-10-q PDFs and question file."""
     configure_logging(plain=True)
     session = make_session("DocQA-Agent eval (github.com/debanjanm/DocQA-Agent)")
     RAW.mkdir(parents=True, exist_ok=True)
@@ -101,6 +124,7 @@ def fetch() -> None:
 
 
 def run(k: int) -> None:
+    """Score search() on every question and write the JSON report."""
     from ai.retrieval import search  # heavy import (embeddings), only when scoring
 
     configure_logging(plain=True)
@@ -120,7 +144,9 @@ def run(k: int) -> None:
         groups[f"type: {r['type']}"].append(r)
         groups[f"chunk: {r['chunk']}"].append(r)
     report: dict[str, Any] = {name: summarize(rs) for name, rs in groups.items()}
-    report["misses"] = [{"question": r["question"], "expected": sorted(r["expected"])} for r in results if not r["first_hit"]]
+    report["misses"] = [
+        {"question": r["question"], "expected": sorted(r["expected"])} for r in results if not r["first_hit"]
+    ]
     REPORT.write_text(json.dumps(report, indent=2))
 
     cols = [f"recall@{c}" for c in CUTOFFS if c <= k] + ["mrr"] + [f"all_covered@{c}" for c in CUTOFFS if c <= k]
@@ -130,6 +156,9 @@ def run(k: int) -> None:
             logger.info("%-42s %4d  %s", name, s["n"], "  ".join(f"{s[c]:>13.3f}" for c in cols))
     logger.info("%d questions with no expected file in top %d (listed in the report)", len(report["misses"]), k)
     logger.info("report: %s", REPORT)
+
+
+# ── Agent eval ───────────────────────────────────────────────────────────────
 
 
 def ask_agent(question: str, mode: str) -> dict:
@@ -143,7 +172,7 @@ def ask_agent(question: str, mode: str) -> dict:
     searches: list[list[str]] = []
     real_search = agent_mod.search
 
-    def recording_search(kb_slug, query, k=6):
+    def recording_search(kb_slug: str, query: str, k: int = 6) -> list[Document]:
         docs = real_search(kb_slug, query, k=k)
         searches.append([Path(d.metadata.get("source", "")).stem for d in docs])
         return docs
@@ -162,6 +191,7 @@ def ask_agent(question: str, mode: str) -> dict:
 
 
 def agent_row(out: dict, expected: set[str]) -> dict:
+    """Did the agent retrieve and cite every expected source for one question?"""
     retrieved = {s for srcs in out["searches"] for s in srcs}
     return {
         "searches": len(out["searches"]),
@@ -172,6 +202,7 @@ def agent_row(out: dict, expected: set[str]) -> dict:
 
 
 def summarize_agent(rows: list[dict]) -> dict:
+    """Aggregate agent rows into rates."""
     n = len(rows) or 1
     return {
         "n": len(rows),
@@ -184,6 +215,7 @@ def summarize_agent(rows: list[dict]) -> dict:
 
 
 def run_agent(modes: list[str], sample: int, qtype: str) -> None:
+    """Run the real agent on a sample of questions per mode and write a report."""
     configure_logging(plain=True)
     for noisy in ("ai", "backend", "deepagents", "langchain"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
@@ -192,7 +224,13 @@ def run_agent(modes: list[str], sample: int, qtype: str) -> None:
     pool = [q for q in load_questions() if q["type"] == qtype]
     step = max(1, len(pool) // sample)
     questions = pool[::step][:sample]  # evenly spaced, so reruns use the same questions
-    logger.info("agent eval: %d '%s' questions x modes %s (about %d model runs)", len(questions), qtype, modes, len(questions) * len(modes))
+    logger.info(
+        "agent eval: %d '%s' questions x modes %s (about %d model runs)",
+        len(questions),
+        qtype,
+        modes,
+        len(questions) * len(modes),
+    )
 
     report: dict = {}
     for mode in modes:
@@ -204,7 +242,15 @@ def run_agent(modes: list[str], sample: int, qtype: str) -> None:
                 logger.warning("[%s %d/%d] failed: %s", mode, i, len(questions), e)
                 row = {"searches": 0, "retrieved_all": False, "cited_all": False, "cited_any": False, "error": str(e)}
             rows.append(row)
-            logger.info("[%s %d/%d] searches=%d retrieved_all=%s cited_all=%s", mode, i, len(questions), row["searches"], row["retrieved_all"], row["cited_all"])
+            logger.info(
+                "[%s %d/%d] searches=%d retrieved_all=%s cited_all=%s",
+                mode,
+                i,
+                len(questions),
+                row["searches"],
+                row["retrieved_all"],
+                row["cited_all"],
+            )
         report[mode] = summarize_agent(rows)
     AGENT_REPORT.write_text(json.dumps(report, indent=2))
 
@@ -215,7 +261,11 @@ def run_agent(modes: list[str], sample: int, qtype: str) -> None:
     logger.info("report: %s", AGENT_REPORT)
 
 
+# ── CLI ──────────────────────────────────────────────────────────────────────
+
+
 def main() -> None:
+    """CLI entry point."""
     parser = argparse.ArgumentParser(description="Offline retrieval eval on Docugami sec-10-q.")
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("fetch", help="Download the PDFs and Q&A CSV.")
@@ -224,7 +274,9 @@ def main() -> None:
     p.add_argument("--agent", action="store_true", help="Run the real agent instead of bare search(); costs tokens.")
     p.add_argument("--modes", default="instant,deep", help="With --agent: modes to compare (default instant,deep).")
     p.add_argument("--sample", type=int, default=30, help="With --agent: questions per mode (default 30).")
-    p.add_argument("--type", default="Multi-Doc RAG", help="With --agent: question type to sample (default Multi-Doc RAG).")
+    p.add_argument(
+        "--type", default="Multi-Doc RAG", help="With --agent: question type to sample (default Multi-Doc RAG)."
+    )
     args = parser.parse_args()
     if args.cmd == "fetch":
         fetch()

@@ -14,6 +14,7 @@ _CITE_RE = re.compile(r"\[(\d+)\]")
 
 
 def source_label(doc: Document) -> str:
+    """Human-readable source for a passage: file name, plus 1-based page when known."""
     source = doc.metadata.get("source") or doc.metadata.get("doc_title") or "unknown"
     page = doc.metadata.get("page")
     section = doc.metadata.get("section")
@@ -22,11 +23,18 @@ def source_label(doc: Document) -> str:
 
 
 class CitationLog:
+    """Per-turn citation registry.
+
+    Numbers each retrieved chunk `[n]` (deduplicated across searches) and turns the numbers an
+    answer actually used into a verified Sources footer.
+    """
+
     def __init__(self) -> None:
         self._entries: dict[int, tuple[str, str | None]] = {}
         self._by_chunk: dict[tuple, int] = {}
 
     def add(self, doc: Document) -> int:
+        """Register a retrieved passage and return its citation number."""
         key = (doc.metadata.get("source"), doc.metadata.get("chunk_index"))
         if key not in self._by_chunk:
             n = len(self._entries) + 1
@@ -35,6 +43,11 @@ class CitationLog:
         return self._by_chunk[key]
 
     def footer(self, answer: str) -> str:
+        """Build the Sources footer for the numbers cited in `answer`.
+
+        Numbers that were never retrieved are flagged as unverified. Returns an empty string
+        when the answer cites nothing.
+        """
         cited = sorted({int(n) for n in _CITE_RE.findall(answer)})
         if not cited:
             return ""

@@ -1,4 +1,4 @@
-"""Layering: etl <- ai <- backend. Lower layers may never import higher ones."""
+"""Layering: etl <- ai <- backend. Lower layers never import higher ones; nothing imports evals."""
 
 import ast
 from pathlib import Path
@@ -21,7 +21,12 @@ def _imports(package_dir: Path) -> list[tuple[Path, str]]:
 
 @pytest.mark.parametrize(
     ("package", "forbidden"),
-    [("etl", ("backend", "ai")), ("ai", ("backend",))],
+    [
+        ("etl", ("ai", "backend", "evals")),
+        ("ai", ("backend", "evals")),
+        ("backend", ("evals",)),
+        ("frontend", ("evals",)),
+    ],
 )
 def test_lower_layers_never_import_higher(package, forbidden):
     offenders = [

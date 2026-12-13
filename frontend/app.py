@@ -1,13 +1,15 @@
-"""Streamlit UI for DocQA Agent: Chat (pick a KB, Instant/Deep, cited answers)
-and Knowledge Bases (create, upload, ingest, delete). The backend is the
-source of truth — conversation history is fetched from it and the active
-conversation lives in the URL (?conversation_id=), so a browser refresh or a
-backend restart loses nothing.
+"""Streamlit UI for DocQA Agent.
+
+Chat (pick a KB, Instant/Deep, cited answers) and Knowledge Bases (create, upload, ingest, delete). The
+backend is the source of truth — conversation history is fetched from it and the active conversation lives in
+the URL (?conversation_id=), so a browser refresh or a backend restart loses nothing.
 """
 
 import json
 import os
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import requests
 import streamlit as st
@@ -24,7 +26,12 @@ st.set_page_config(page_title="DocQA Agent", page_icon="💬", layout="wide")
 st.markdown(f"<style>{(Path(__file__).parent / 'neobrutalism.css').read_text()}</style>", unsafe_allow_html=True)
 
 
-def api(method: str, path: str, **kwargs):
+def api(method: str, path: str, **kwargs: Any) -> Any:
+    """Call the backend and return its JSON.
+
+    Raises:
+        RuntimeError: The backend answered with an error; carries its detail.
+    """
     resp = requests.request(method, f"{BACKEND_URL}{path}", timeout=kwargs.pop("timeout", 30), **kwargs)
     if not resp.ok:
         try:
@@ -36,22 +43,28 @@ def api(method: str, path: str, **kwargs):
 
 
 @st.cache_data(ttl=30)
-def get_kbs():
+def get_kbs() -> list[dict]:
+    """Knowledge bases from the backend, cached for 30 s."""
     return api("GET", "/kbs")
 
 
-def backend_or_stop():
+def backend_or_stop() -> list[dict]:
+    """Knowledge bases, or an error and a stopped page if the backend is down."""
     try:
         return get_kbs()
     except requests.RequestException:
         st.error(f"Can't reach the backend at {BACKEND_URL}. Start it with scripts/run_backend.sh.")
-        st.stop()
+        st.stop()  # raises: the rest of the script never runs
+        return []
 
 
 # ── Chat ─────────────────────────────────────────────────────────────────────
 
+
 def _new_conversation(slug: str) -> dict:
-    return api("POST", "/conversations", json={"agent_type": AGENT_TYPE, "source_type": SOURCE_TYPE, "source_ref": slug})
+    return api(
+        "POST", "/conversations", json={"agent_type": AGENT_TYPE, "source_type": SOURCE_TYPE, "source_ref": slug}
+    )
 
 
 def _load_active_conversation() -> dict | None:
@@ -66,7 +79,9 @@ def _load_active_conversation() -> dict | None:
 
 def _conversation_history(slug: str, active: dict | None) -> None:
     st.caption("History")
-    history = api("GET", "/conversations", params={"agent_type": AGENT_TYPE, "source_type": SOURCE_TYPE, "source_ref": slug})
+    history = api(
+        "GET", "/conversations", params={"agent_type": AGENT_TYPE, "source_type": SOURCE_TYPE, "source_ref": slug}
+    )
     for conv in history:
         is_active = active is not None and conv["id"] == active["id"]
         label = ("→ " if is_active else "") + (conv["title"] or "New chat")
@@ -82,7 +97,8 @@ def _chat_sidebar(kbs: list[dict], active: dict | None) -> tuple[str, str]:
     with st.sidebar:
         st.header("Knowledge Base")
         slug = st.selectbox(
-            "Choose a knowledge base", slugs,
+            "Choose a knowledge base",
+            slugs,
             index=slugs.index(default_slug) if default_slug in slugs else 0,
             format_func=lambda s: next(kb["name"] for kb in kbs if kb["slug"] == s),
         )
@@ -107,13 +123,13 @@ def _chat_sidebar(kbs: list[dict], active: dict | None) -> tuple[str, str]:
     return slug, mode_label
 
 
-def _iter_sse_payloads(resp: requests.Response):
+def _iter_sse_payloads(resp: requests.Response) -> Iterator[dict]:
     """Yield decoded JSON payloads from the backend's SSE stream until [DONE]."""
     for line in resp.iter_lines():
         decoded = line.decode("utf-8") if line else ""
         if not decoded.startswith("data: "):
             continue
-        data = decoded[len("data: "):]
+        data = decoded[len("data: ") :]
         if data == "[DONE]":
             return
         yield json.loads(data)
@@ -126,7 +142,8 @@ def _stream_reply(conversation_id: int, prompt: str, mode_label: str) -> bool:
         with requests.post(
             f"{BACKEND_URL}/chat",
             json={"conversation_id": conversation_id, "message": prompt, "mode": MODES[mode_label]},
-            stream=True, timeout=300,
+            stream=True,
+            timeout=300,
         ) as resp:
             resp.raise_for_status()
             for payload in _iter_sse_payloads(resp):
@@ -142,7 +159,8 @@ def _stream_reply(conversation_id: int, prompt: str, mode_label: str) -> bool:
     return True
 
 
-def chat_page():
+def chat_page() -> None:
+    """Chat page: KB and mode picker, history, streamed cited answers."""
     st.title("DocQA Agent")
     kbs = backend_or_stop()
     if not kbs:
@@ -176,11 +194,10 @@ def chat_page():
 
 # ── Knowledge Bases ──────────────────────────────────────────────────────────
 
-def kb_page():
-    st.title("Knowledge Bases")
-    kbs = backend_or_stop()
 
-    with st.expander("Create a knowledge base", expanded=not kbs), st.form("create-kb", clear_on_submit=True):
+def _create_kb_form(expanded: bool) -> None:
+    """Form that creates a knowledge base."""
+    with st.expander("Create a knowledge base", expanded=expanded), st.form("create-kb", clear_on_submit=True):
         name = st.text_input("Name")
         description = st.text_input("Description")
         if st.form_submit_button("Create") and name.strip():
@@ -190,15 +207,10 @@ def kb_page():
                 st.rerun()
             except RuntimeError as exc:
                 st.error(str(exc))
-    if not kbs:
-        return
 
-    slug = st.selectbox(
-        "Knowledge base", [kb["slug"] for kb in kbs],
-        format_func=lambda s: next(kb["name"] for kb in kbs if kb["slug"] == s),
-    )
-    st.caption(next(kb["description"] for kb in kbs if kb["slug"] == slug))
 
+def _documents_section(slug: str) -> None:
+    """List a KB's documents with a delete button each."""
     st.subheader("Documents")
     docs = api("GET", f"/kbs/{slug}/documents")
     if not docs:
@@ -211,20 +223,29 @@ def kb_page():
             api("DELETE", f"/kbs/{slug}/documents/{doc['filename']}")
             st.rerun()
 
+
+def _upload_section(slug: str) -> None:
+    """Upload documents into a KB; the uploader resets after each upload."""
     upload_key = st.session_state.setdefault("upload_key", 0)
     files = st.file_uploader(
-        "Upload documents (.md, .txt, .pdf, .docx)", accept_multiple_files=True,
-        type=["md", "txt", "pdf", "docx"], key=f"upload-{upload_key}",
+        "Upload documents (.md, .txt, .pdf, .docx)",
+        accept_multiple_files=True,
+        type=["md", "txt", "pdf", "docx"],
+        key=f"upload-{upload_key}",
     )
-    if files and st.button(f"Upload {len(files)} file(s)"):
-        for f in files:
-            try:
-                api("POST", f"/kbs/{slug}/documents", files={"file": (f.name, f.getvalue())})
-            except RuntimeError as exc:
-                st.error(f"{f.name}: {exc}")
-        st.session_state.upload_key = upload_key + 1
-        st.rerun()
+    if not (files and st.button(f"Upload {len(files)} file(s)")):
+        return
+    for f in files:
+        try:
+            api("POST", f"/kbs/{slug}/documents", files={"file": (f.name, f.getvalue())})
+        except RuntimeError as exc:
+            st.error(f"{f.name}: {exc}")
+    st.session_state.upload_key = upload_key + 1
+    st.rerun()
 
+
+def _ingest_section(slug: str) -> None:
+    """Re-index a KB and show what changed."""
     st.subheader("Index")
     st.caption("Documents are searchable only after ingest. Unchanged files are skipped.")
     if st.button("Ingest now"):
@@ -235,6 +256,9 @@ def kb_page():
             f"unchanged {result['unchanged']} → {result['total_chunks']} chunks"
         )
 
+
+def _danger_zone(slug: str) -> None:
+    """Delete a KB, behind a confirmation checkbox."""
     st.subheader("Danger zone")
     confirm = st.checkbox(f"I want to delete this knowledge base and its index ({slug})")
     if st.button("Delete knowledge base", disabled=not confirm):
@@ -243,7 +267,29 @@ def kb_page():
         st.rerun()
 
 
-st.navigation([
-    st.Page(chat_page, title="Chat", icon="💬", default=True),
-    st.Page(kb_page, title="Knowledge Bases", icon="📚", url_path="kbs"),
-]).run()
+def kb_page() -> None:
+    """Knowledge Bases page: create, upload documents, re-index and delete KBs."""
+    st.title("Knowledge Bases")
+    kbs = backend_or_stop()
+    _create_kb_form(expanded=not kbs)
+    if not kbs:
+        return
+
+    slug = st.selectbox(
+        "Knowledge base",
+        [kb["slug"] for kb in kbs],
+        format_func=lambda s: next(kb["name"] for kb in kbs if kb["slug"] == s),
+    )
+    st.caption(next(kb["description"] for kb in kbs if kb["slug"] == slug))
+    _documents_section(slug)
+    _upload_section(slug)
+    _ingest_section(slug)
+    _danger_zone(slug)
+
+
+st.navigation(
+    [
+        st.Page(chat_page, title="Chat", icon="💬", default=True),
+        st.Page(kb_page, title="Knowledge Bases", icon="📚", url_path="kbs"),
+    ]
+).run()

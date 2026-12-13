@@ -1,18 +1,32 @@
+[tool.black]
+line-length = 120
+target-version = ["py312"]
+
 [tool.ruff]
 line-length = 120
 target-version = "py312"
 extend-exclude = ["data"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "B", "UP", "C90", "S", "SIM"]
+select = ["E", "F", "W", "I", "B", "UP", "C90", "S", "SIM", "D", "ANN"]
 ignore = [
     "S101",  # asserts are fine in tests
     "E501",  # no auto-formatter yet; Sonar/review handles long lines
     "B008",  # FastAPI File()/Depends() defaults
+    "ANN401",  # Any is allowed where third-party objects are untyped
+    "D105",  # magic methods document themselves
+    "D107",  # __init__ is documented on the class
 ]
 
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.isort]
+known-first-party = ["ai", "backend", "etl", "evals", "examples"]
+
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S"]
+"tests/**" = ["S", "D", "ANN"]  # test names are the documentation
+"nbs/**" = ["D", "ANN"]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 12
@@ -21,6 +35,8 @@ max-complexity = 12
 python_version = "3.12"
 ignore_missing_imports = true
 check_untyped_defs = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
 exclude = ["^tests/"]
 
 [tool.coverage.run]
@@ -33,3 +49,7 @@ skip_empty = true
 
 [tool.bandit]
 exclude_dirs = ["tests"]
+
+[tool.complexipy]
+paths = ["ai", "backend", "etl", "evals", "examples", "frontend", "scripts", "tests"]
+max-complexity-allowed = 15

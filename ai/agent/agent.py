@@ -8,6 +8,7 @@ from deepagents import create_deep_agent
 from deepagents.backends import FilesystemBackend
 from langchain_core.tools import tool
 from langchain_openai import ChatOpenAI
+from langgraph.graph.state import CompiledStateGraph
 
 from ai.agent.citations import CitationLog, source_label
 from ai.config import get_router_config
@@ -15,6 +16,8 @@ from ai.retrieval import search
 from etl.kb import list_kb_documents
 
 logger = logging.getLogger(__name__)
+
+# ── Settings and prompts ─────────────────────────────────────────────────────
 
 SKILLS_DIR = Path(__file__).resolve().parent / "skills"
 
@@ -53,7 +56,11 @@ _MODE_PROMPTS = {
 _MODE_K = {"instant": 6, "deep": 10}
 
 
+# ── Model and agent ──────────────────────────────────────────────────────────
+
+
 def get_model(model_name: str) -> ChatOpenAI:
+    """Create the OpenRouter chat model used by the agent."""
     logger.info("creating chat model via openrouter model=%s", model_name)
     return ChatOpenAI(
         model=model_name,
@@ -63,12 +70,27 @@ def get_model(model_name: str) -> ChatOpenAI:
     )
 
 
-def make_kb_agent(kb_slug: str, memory_context: str = "", mode: str = "instant", citations: CitationLog | None = None):
+def make_kb_agent(
+    kb_slug: str, memory_context: str = "", mode: str = "instant", citations: CitationLog | None = None
+) -> CompiledStateGraph:
+    """Build the DocQA deep agent for one knowledge base.
+
+    Args:
+        kb_slug: KB to search.
+        memory_context: Recalled-memory block appended to the system prompt.
+        mode: "instant" (small model, one search) or "deep" (larger model, per-sub-question searches).
+        citations: Log that numbers retrieved passages; a fresh one is made if omitted.
+
+    Returns:
+        A compiled deepagents graph with the KB search and document-list tools.
+    """
     logger.info("building deep agent kb_slug=%s mode=%s", kb_slug, mode)
     citations = citations if citations is not None else CitationLog()
     config = get_router_config()
     model_name = config.hard_model if mode == "deep" else config.easy_model
-    system_prompt = f"{_BASE_SYSTEM_PROMPT}\n\n{_MODE_PROMPTS[mode]}" + (f"\n\n{memory_context}" if memory_context else "")
+    system_prompt = f"{_BASE_SYSTEM_PROMPT}\n\n{_MODE_PROMPTS[mode]}" + (
+        f"\n\n{memory_context}" if memory_context else ""
+    )
 
     @tool
     def search_knowledge_base(query: str) -> str:
@@ -78,9 +100,7 @@ def make_kb_agent(kb_slug: str, memory_context: str = "", mode: str = "instant",
         if not docs:
             logger.warning("tool search_knowledge_base found nothing kb_slug=%s query=%r", kb_slug, query)
             return "No relevant passages found in this knowledge base."
-        return "\n\n---\n\n".join(
-            f"[{citations.add(doc)}] ({source_label(doc)})\n{doc.page_content}" for doc in docs
-        )
+        return "\n\n---\n\n".join(f"[{citations.add(doc)}] ({source_label(doc)})\n{doc.page_content}" for doc in docs)
 
     @tool
     def list_kb_documents_tool() -> str:

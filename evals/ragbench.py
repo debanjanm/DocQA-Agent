@@ -1,5 +1,6 @@
-"""Retrieval quality eval harness, built on Vectara's open_ragbench benchmark
-(real queries + ground-truth relevant papers). Sourced from reviewing
+"""Retrieval quality eval harness on Vectara's open_ragbench benchmark.
+
+Real queries + ground-truth relevant papers. Sourced from reviewing
 AIR-OpenRAG: its fetch/download logic is ported here; its scoring scripts
 were just similarity-metric scratch code with no actual qrels-based scoring,
 so the eval loop itself (recall@k, MRR) is new.
@@ -49,8 +50,10 @@ K_VALUES = (1, 3, 5, 10)
 
 
 def _normalize_qrels(raw: dict) -> dict[str, set[str]]:
-    """qrels.json values may be a single {doc_id: ...} dict or a list of them
-    per query_id — normalize both shapes to {query_id: {doc_id, ...}}."""
+    """Normalize qrels.json to {query_id: {doc_id, ...}}.
+
+    Values may be a single {doc_id: ...} dict or a list of them per query_id.
+    """
     qrels: dict[str, set[str]] = {}
     for query_id, value in raw.items():
         entries = value if isinstance(value, list) else [value]
@@ -72,6 +75,7 @@ def _paper_to_markdown(paper: dict) -> str:
 
 
 def fetch() -> None:
+    """Download the open_ragbench slice and write it as a KB."""
     from huggingface_hub import snapshot_download
 
     configure_logging(plain=True)
@@ -119,12 +123,14 @@ def fetch() -> None:
     EVAL_QUERIES_PATH.write_text(json.dumps(eval_queries, indent=2))
     logger.info(
         "wrote %d eval queries (with a relevant paper in the selected slice) to %s",
-        len(eval_queries), EVAL_QUERIES_PATH,
+        len(eval_queries),
+        EVAL_QUERIES_PATH,
     )
     logger.info("next: scripts/run_etl.sh load --kb %s", KB_SLUG)
 
 
 def run_eval() -> None:
+    """Score search() against the ground truth and write the report."""
     configure_logging(plain=True)
     if not EVAL_QUERIES_PATH.exists():
         raise SystemExit(f"{EVAL_QUERIES_PATH} not found — run --fetch first.")
@@ -163,6 +169,7 @@ def run_eval() -> None:
 
 
 def main() -> None:
+    """CLI entry point."""
     parser = argparse.ArgumentParser(description="RAGBench-based retrieval eval harness.")
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--fetch", action="store_true", help="Download the benchmark slice and build the KB.")

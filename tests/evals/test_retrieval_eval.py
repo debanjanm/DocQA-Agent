@@ -1,4 +1,3 @@
-import ast
 from pathlib import Path
 
 from evals.retrieval import expected_sources, score, summarize
@@ -21,15 +20,6 @@ def test_score_first_hit_and_coverage():
 def test_summarize_recall_and_mrr():
     r = summarize([{"first_hit": 1, "all_covered_at": 1}, {"first_hit": 4, "all_covered_at": None}])
     assert r["recall@1"] == 0.5 and r["recall@5"] == 1.0 and r["mrr"] == 0.625 and r["all_covered@5"] == 0.5
-
-
-def test_nothing_imports_evals():
-    for pkg in ("etl", "backend"):
-        for path in (ROOT / pkg).rglob("*.py"):
-            for node in ast.walk(ast.parse(path.read_text())):
-                names = [a.name for a in node.names] if isinstance(node, ast.Import) else \
-                    [node.module or ""] if isinstance(node, ast.ImportFrom) else []
-                assert not any(n == "evals" or n.startswith("evals.") for n in names), path
 
 
 def test_agent_row_and_summary():

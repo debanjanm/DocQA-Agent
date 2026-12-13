@@ -1,8 +1,9 @@
-"""Memory pipeline: extract facts from a turn, format recalled memories for
-injection. Ported from AIF-Remembrane's pipeline/{extractor,synthesizer}.py
-(its LLM update-decision stage was dropped — see MemoryManager's similarity
-replace). Uses the same sync ChatOpenAI client the docqa agent uses for
-OpenRouter, called directly instead of through create_deep_agent.
+"""Memory pipeline: extract facts from a turn, format recalled memories for injection.
+
+Ported from AIF-Remembrane's
+pipeline/{extractor,synthesizer}.py (its LLM update-decision stage was dropped — see MemoryManager's
+similarity replace). Uses the same sync ChatOpenAI client the docqa agent uses for OpenRouter, called directly
+instead of through create_deep_agent.
 """
 
 import json
@@ -103,13 +104,15 @@ Example 2 — output:
 # extracted fact (observed live on a nano-tier model) — reject any fact that
 # matches an example's output verbatim, even though the prompt above now also
 # tells it not to.
-_EXAMPLE_FACT_CONTENTS = frozenset({
-    "the user is a backend engineer at a startup in berlin.",
-    "the user primarily works with python and fastapi.",
-    "the user uses postgresql as their primary database.",
-    "the user dislikes working with orms.",
-    "the user's name is sarah connor.",
-})
+_EXAMPLE_FACT_CONTENTS = frozenset(
+    {
+        "the user is a backend engineer at a startup in berlin.",
+        "the user primarily works with python and fastapi.",
+        "the user uses postgresql as their primary database.",
+        "the user dislikes working with orms.",
+        "the user's name is sarah connor.",
+    }
+)
 
 
 def extract_facts(user_message: str, assistant_message: str, scope: MemoryScope) -> list[ExtractedFact]:
@@ -133,10 +136,12 @@ def extract_facts(user_message: str, assistant_message: str, scope: MemoryScope)
             if content.strip().lower() in _EXAMPLE_FACT_CONTENTS:
                 logger.warning("dropped extracted fact matching a few-shot example verbatim user_id=%s", scope.user_id)
                 continue
-            facts.append(ExtractedFact(
-                content=content,
-                confidence=float(item.get("confidence", 1.0)),
-            ))
+            facts.append(
+                ExtractedFact(
+                    content=content,
+                    confidence=float(item.get("confidence", 1.0)),
+                )
+            )
         except (KeyError, ValueError):
             continue
     logger.info("extracted facts count=%d user_id=%s", len(facts), scope.user_id)

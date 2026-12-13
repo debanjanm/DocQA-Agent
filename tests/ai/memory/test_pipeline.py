@@ -36,12 +36,15 @@ def _patch_model(monkeypatch, content: str | None = None, side_effect: Exception
 
 # --- extract_facts ---------------------------------------------------------
 
+
 def test_extract_facts_normal(monkeypatch):
-    payload = json.dumps({
-        "facts": [
-            {"content": "The user likes tea.", "confidence": 0.9},
-        ]
-    })
+    payload = json.dumps(
+        {
+            "facts": [
+                {"content": "The user likes tea.", "confidence": 0.9},
+            ]
+        }
+    )
     _patch_model(monkeypatch, content=payload)
     facts = pipeline.extract_facts("I like tea.", "Noted!", SCOPE)
     assert len(facts) == 1
@@ -80,6 +83,7 @@ def test_extract_facts_returns_empty_on_llm_error(monkeypatch):
 
 
 # --- synthesize (pure, no LLM) ----------------------------------------------
+
 
 def _scored(content: str, score: float, updated_at: datetime) -> ScoredMemory:
     metadata = MemoryMetadata(scope=SCOPE, updated_at=updated_at)

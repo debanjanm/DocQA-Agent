@@ -1,6 +1,7 @@
-"""SQLite conversation persistence. Open-a-connection-per-call: simplest
-thread-safe pattern for FastAPI's threadpool-executed sync handlers at this
-scale, no pooling needed.
+"""SQLite conversation persistence.
+
+Open-a-connection-per-call: simplest thread-safe pattern for FastAPI's threadpool-executed sync handlers at
+this scale, no pooling needed.
 """
 
 import logging
@@ -9,6 +10,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
+
+# ── Schema and connection ────────────────────────────────────────────────────
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 DB_PATH = ROOT / "data" / "shonku.db"
@@ -45,13 +48,18 @@ def _connect() -> sqlite3.Connection:
     return conn
 
 
+# ── Conversations ────────────────────────────────────────────────────────────
+
+
 def init_db() -> None:
+    """Create the conversations and messages tables if they don't exist."""
     with _connect() as conn:
         conn.executescript(SCHEMA)
     logger.info("db initialized at %s", DB_PATH)
 
 
 def create_conversation(agent_type: str, source_type: str, source_ref: str) -> int:
+    """Insert a conversation and return its id."""
     now = _now()
     with _connect() as conn:
         cur = conn.execute(
@@ -62,13 +70,17 @@ def create_conversation(agent_type: str, source_type: str, source_ref: str) -> i
         conversation_id = cur.lastrowid
     logger.info(
         "created conversation id=%d agent_type=%s source_type=%s source_ref=%s",
-        conversation_id, agent_type, source_type, source_ref,
+        conversation_id,
+        agent_type,
+        source_type,
+        source_ref,
     )
     assert conversation_id is not None  # nosec B101
     return conversation_id
 
 
 def get_conversation(conversation_id: int) -> dict | None:
+    """Return one conversation as a dict, or None if it doesn't exist."""
     with _connect() as conn:
         row = conn.execute("SELECT * FROM conversations WHERE id = ?", (conversation_id,)).fetchone()
     return dict(row) if row else None
@@ -79,6 +91,7 @@ def list_conversations(
     source_type: str | None = None,
     source_ref: str | None = None,
 ) -> list[dict]:
+    """List conversations, newest first, optionally filtered by agent and source."""
     query = "SELECT * FROM conversations"
     clauses = []
     params: list = []
@@ -94,7 +107,11 @@ def list_conversations(
     return [dict(row) for row in rows]
 
 
+# ── Messages ─────────────────────────────────────────────────────────────────
+
+
 def get_messages(conversation_id: int) -> list[dict]:
+    """Return a conversation's messages in order."""
     with _connect() as conn:
         rows = conn.execute(
             "SELECT role, content, created_at FROM messages WHERE conversation_id = ? ORDER BY id ASC",
@@ -104,6 +121,7 @@ def get_messages(conversation_id: int) -> list[dict]:
 
 
 def append_message(conversation_id: int, role: str, content: str) -> None:
+    """Append a message and bump the conversation's updated_at."""
     now = _now()
     with _connect() as conn:
         conn.execute(
@@ -114,6 +132,7 @@ def append_message(conversation_id: int, role: str, content: str) -> None:
 
 
 def set_title_if_unset(conversation_id: int, text: str) -> None:
+    """Title a conversation from its first message (first 60 chars) if it has none."""
     title = text.strip()[:60]
     with _connect() as conn:
         conn.execute(

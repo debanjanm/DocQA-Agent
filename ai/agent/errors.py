@@ -1,10 +1,13 @@
 """Turns the failures a chat turn can hit into messages the user can act on.
-Anything unrecognised still gets a generic message — never an empty answer."""
+
+Anything unrecognised still gets a generic message — never an empty answer.
+"""
 
 import openai
 
 
 def friendly_error(exc: BaseException, kb_slug: str) -> str:
+    """Map an exception from a chat turn to a message the user can act on."""
     text = str(exc)
     if isinstance(exc, FileNotFoundError) and "No FAISS index" in text:
         return (

@@ -1,5 +1,8 @@
-"""On-disk search indexes (FAISS + BM25) per KB. A contract: Load writes them here, the
-backend's search reads them, so the location, file format and BM25 tokenizer live in one place."""
+"""On-disk search indexes (FAISS + BM25) per KB.
+
+A contract: Load writes them here, the backend's search reads them, so the location, file format and BM25
+tokenizer live in one place.
+"""
 
 import logging
 import pickle  # nosec B403
@@ -21,20 +24,57 @@ BM25_FILENAME = "bm25.pkl"
 # or two real query terms outscore a longer, genuinely relevant chunk — this
 # is standard IR practice, not optional polish (confirmed empirically: an
 # unrelated company's filing was outranking the correct one before this).
-_STOPWORDS = frozenset(["a", "an", "the", "of", "in", "on", "at", "to", "for", "with", "and", "or", "is", "was", "were", "be", "been", "being", "this", "that", "these", "those", "it", "its", "as", "by", "from", "what", "which", "who", "whom"])
+_STOPWORDS = frozenset(
+    [
+        "a",
+        "an",
+        "the",
+        "of",
+        "in",
+        "on",
+        "at",
+        "to",
+        "for",
+        "with",
+        "and",
+        "or",
+        "is",
+        "was",
+        "were",
+        "be",
+        "been",
+        "being",
+        "this",
+        "that",
+        "these",
+        "those",
+        "it",
+        "its",
+        "as",
+        "by",
+        "from",
+        "what",
+        "which",
+        "who",
+        "whom",
+    ]
+)
 
 
 def tokenize(text: str) -> list[str]:
+    """Lowercase word tokens without stopwords, the BM25 tokenizer for both write and read."""
     return [t for t in re.findall(r"\w+", text.lower()) if t not in _STOPWORDS]
 
 
 def save_index(kb_slug: str, index: FAISS) -> None:
+    """Write a KB's FAISS index to disk."""
     out_dir = INDEX_DIR / kb_slug
     out_dir.mkdir(parents=True, exist_ok=True)
     index.save_local(str(out_dir))
 
 
 def save_bm25(kb_slug: str, docs: list[Document], ids: list[str]) -> None:
+    """Build and write a KB's BM25 index over `docs`."""
     out_dir = INDEX_DIR / kb_slug
     out_dir.mkdir(parents=True, exist_ok=True)
     bm25 = BM25Okapi([tokenize(doc.page_content) for doc in docs])
@@ -44,6 +84,7 @@ def save_bm25(kb_slug: str, docs: list[Document], ids: list[str]) -> None:
 
 
 def load_index_or_none(kb_slug: str) -> FAISS | None:
+    """Load a KB's FAISS index, or None if it hasn't been built."""
     idx_dir = INDEX_DIR / kb_slug
     if not idx_dir.exists():
         return None
@@ -53,6 +94,7 @@ def load_index_or_none(kb_slug: str) -> FAISS | None:
 
 
 def read_bm25_or_none(kb_slug: str) -> dict | None:
+    """Load a KB's BM25 index, or None if it hasn't been built."""
     path = INDEX_DIR / kb_slug / BM25_FILENAME
     if not path.exists():
         return None

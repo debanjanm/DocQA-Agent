@@ -1,8 +1,8 @@
-"""MemoryManager — Extract -> Store on ChromaDB (vectors). Minimal on purpose:
-one LLM call per turn (fact extraction); a new fact that is near-identical to
-an existing memory replaces it (newest wins, which also handles "actually my
-name is X" corrections) instead of a second LLM call deciding ADD/UPDATE/
-DELETE. Sync port of AIF-Remembrane's memory/manager.py, vector half only.
+"""MemoryManager — Extract -> Store on ChromaDB (vectors).
+
+Minimal on purpose: one LLM call per turn (fact extraction); a new fact that is near-identical to an existing
+memory replaces it (newest wins, which also handles "actually my name is X" corrections) instead of a second
+LLM call deciding ADD/UPDATE/DELETE. Sync port of AIF-Remembrane's memory/manager.py, vector half only.
 """
 
 import logging
@@ -22,6 +22,8 @@ DEDUPE_THRESHOLD = 0.9
 
 
 class MemoryManager:
+    """Orchestrates memory extraction, dedupe-by-similarity and recall."""
+
     def __init__(self, vector_store: ChromaMemoryStore) -> None:
         self._vector = vector_store
 
@@ -49,9 +51,11 @@ class MemoryManager:
         return result
 
     def get_context(self, query: str, scope: MemoryScope, top_k: int = 8) -> str:
-        """Formatted memory context for system-prompt injection. Never raises —
-        a Chroma hiccup degrades to no memory recall instead of breaking the
-        chat request."""
+        """Formatted memory context for system-prompt injection.
+
+        Never raises — a Chroma hiccup degrades to no memory recall instead of breaking the chat
+        request.
+        """
         try:
             query_embedding = get_embeddings().embed_query(query)
             memories: list[ScoredMemory] = self._vector.search(query_embedding, scope, top_k=top_k)

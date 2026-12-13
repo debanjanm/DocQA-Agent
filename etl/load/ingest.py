@@ -36,6 +36,8 @@ from etl.transform.parse import PAGE_MARKER_RE
 
 logger = logging.getLogger(__name__)
 
+# ── Config ───────────────────────────────────────────────────────────────────
+
 MANIFEST_NAME = "manifest.json"
 SPLITTER = RecursiveCharacterTextSplitter(chunk_size=800, chunk_overlap=100)
 _HEADERS = [("#", "h1"), ("##", "h2"), ("###", "h3")]
@@ -51,6 +53,9 @@ _PERIOD_RE = re.compile(r"^(\d{4})\s+Q([1-4])\b", re.IGNORECASE)
 
 # Chunk metadata a document's <doc>.meta.json sidecar must not override.
 _RESERVED_METADATA = {"source", "kb_slug", "chunk_index", "doc_title", "page", "section"}
+
+
+# ── Files and manifest ───────────────────────────────────────────────────────
 
 
 def _load_sidecar(path: Path) -> dict:
@@ -83,9 +88,15 @@ def _save_manifest(index_dir: Path, manifest: dict) -> None:
     (index_dir / MANIFEST_NAME).write_text(json.dumps(manifest, indent=2))
 
 
+# ── Splitting ────────────────────────────────────────────────────────────────
+
+
 def _split_markdown(text: str) -> list[Document]:
-    """Split Markdown into chunks that know their section ("Item 2 > MD&A") and, for
-    PDF-derived text, their page (from the `<!-- page N -->` markers the transform writes)."""
+    """Split Markdown into chunks that know their section and page.
+
+    Section is the heading path ("Item 2 > MD&A"); page comes from the `<!-- page N -->`
+    markers the transform writes for PDF-derived text.
+    """
     parts = PAGE_MARKER_RE.split(text)  # [before first marker, n1, text1, n2, text2, ...]
     segments = [(None, parts[0])] + [(int(parts[i]) - 1, parts[i + 1]) for i in range(1, len(parts), 2)]
     pieces = [(page, doc) for page, body in segments if body.strip() for doc in _MD_SPLITTER.split_text(body)]
@@ -96,14 +107,21 @@ def _split_markdown(text: str) -> list[Document]:
     docs: list[Document] = []
     for page, doc in pieces:
         section = " > ".join(doc.metadata[key] for key in keys if key in doc.metadata)
-        doc.metadata = {**({"page": page} if page is not None else {}), **({"section": section[:_MAX_SECTION_CHARS]} if section else {})}
+        doc.metadata = {
+            **({"page": page} if page is not None else {}),
+            **({"section": section[:_MAX_SECTION_CHARS]} if section else {}),
+        }
         docs.append(doc)
     return SPLITTER.split_documents(docs)
 
 
 def _split_file(kb: KnowledgeBase, relpath: str, path: Path) -> tuple[list[Document], list[str]]:
     docs = load_source_file(path)
-    chunks = _split_markdown("\n".join(d.page_content for d in docs)) if path.suffix.lower() == ".md" else SPLITTER.split_documents(docs)
+    chunks = (
+        _split_markdown("\n".join(d.page_content for d in docs))
+        if path.suffix.lower() == ".md"
+        else SPLITTER.split_documents(docs)
+    )
     ids = [uuid.uuid4().hex for _ in chunks]
     period_match = _PERIOD_RE.match(path.stem)
     sidecar = _load_sidecar(path)
@@ -130,6 +148,9 @@ def _split_file(kb: KnowledgeBase, relpath: str, path: Path) -> tuple[list[Docum
     return chunks, ids
 
 
+# ── Incremental indexing ─────────────────────────────────────────────────────
+
+
 def _drop_removed_files(manifest: dict, current_hashes: dict[str, str], index: Any) -> int:
     """Delete chunks of files that no longer exist and drop them from the manifest."""
     removed = 0
@@ -154,25 +175,33 @@ def _embed_new_and_changed(
     counts = {"new": 0, "changed": 0, "unchanged": 0}
     for relpath, path in current_files.items():
         prior = manifest["files"].get(relpath)
-        if prior is not None and prior["hash"] == current_hashes[relpath]:
-            counts["unchanged"] += 1
+        status = _file_status(prior, current_hashes[relpath])
+        counts[status] += 1
+        if status == "unchanged":
             continue
-
-        if prior is not None:
-            if index is not None and prior["chunk_ids"]:
-                index.delete(prior["chunk_ids"])
-            counts["changed"] += 1
-        else:
-            counts["new"] += 1
+        if status == "changed" and index is not None and prior["chunk_ids"]:
+            index.delete(prior["chunk_ids"])
 
         chunks, ids = _split_file(kb, relpath, path)
         if chunks:
-            if index is None:
-                index = FAISS.from_documents(chunks, get_embeddings(), ids=ids)
-            else:
-                index.add_documents(chunks, ids=ids)
+            index = _add_chunks(index, chunks, ids)
         manifest["files"][relpath] = {"hash": current_hashes[relpath], "chunk_ids": ids if chunks else []}
     return index, counts
+
+
+def _file_status(prior: dict | None, current_hash: str) -> str:
+    """Classify a source file against its manifest entry: new, changed or unchanged."""
+    if prior is None:
+        return "new"
+    return "unchanged" if prior["hash"] == current_hash else "changed"
+
+
+def _add_chunks(index: Any, chunks: list[Document], ids: list[str]) -> Any:
+    """Add chunks to the index, creating it on the first batch; returns the index."""
+    if index is None:
+        return FAISS.from_documents(chunks, get_embeddings(), ids=ids)
+    index.add_documents(chunks, ids=ids)
+    return index
 
 
 def _save_indexes(kb: KnowledgeBase, index_dir: Path, index: Any, manifest: dict) -> None:
@@ -188,6 +217,15 @@ def _save_indexes(kb: KnowledgeBase, index_dir: Path, index: Any, manifest: dict
 
 
 def ingest_kb(kb: KnowledgeBase, *, rebuild: bool = False) -> dict:
+    """Index a KB's source files into FAISS + BM25, re-embedding only what changed.
+
+    Args:
+        kb: KB to index.
+        rebuild: Wipe the existing index and re-embed everything.
+
+    Returns:
+        Counts of new, changed, removed and unchanged files, and the total chunk count.
+    """
     kb_dir = KB_DATA_DIR / kb.slug
     index_dir = INDEX_DIR / kb.slug
 
@@ -209,8 +247,10 @@ def ingest_kb(kb: KnowledgeBase, *, rebuild: bool = False) -> dict:
 
     total_chunks = sum(len(f["chunk_ids"]) for f in manifest["files"].values())
     summary = {
-        "new": counts["new"], "changed": counts["changed"],
-        "removed": removed_count, "unchanged": counts["unchanged"],
+        "new": counts["new"],
+        "changed": counts["changed"],
+        "removed": removed_count,
+        "unchanged": counts["unchanged"],
         "total_chunks": total_chunks,
     }
 
@@ -223,12 +263,21 @@ def ingest_kb(kb: KnowledgeBase, *, rebuild: bool = False) -> dict:
     _save_indexes(kb, index_dir, index, manifest)
     logger.info(
         "[%s] new=%d changed=%d removed=%d unchanged=%d -> %d chunks",
-        kb.slug, counts["new"], counts["changed"], removed_count, counts["unchanged"], total_chunks,
+        kb.slug,
+        counts["new"],
+        counts["changed"],
+        removed_count,
+        counts["unchanged"],
+        total_chunks,
     )
     return summary
 
 
+# ── CLI ──────────────────────────────────────────────────────────────────────
+
+
 def main() -> None:
+    """CLI entry point."""
     configure_logging(plain=True)
     parser = argparse.ArgumentParser(description="Ingest KB source files into FAISS indexes.")
     parser.add_argument("--kb", action="append", dest="slugs", help="Limit to this KB slug (repeatable).")

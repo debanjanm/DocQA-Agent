@@ -1,6 +1,6 @@
 """Hybrid search over a knowledge base: no LLM, no API key, no backend.
 
-    python -m examples.search --kb hr-policies "How many PTO days do I get?"
+python -m examples.search --kb hr-policies "How many PTO days do I get?"
 """
 
 import argparse
@@ -11,6 +11,7 @@ from etl.logging_config import configure_logging
 
 
 def main() -> None:
+    """CLI entry point."""
     configure_logging(plain=True)
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("query")

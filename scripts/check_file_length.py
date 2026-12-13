@@ -8,6 +8,7 @@ ROOTS = ("ai", "backend", "etl", "evals", "examples", "frontend", "scripts", "te
 
 
 def main() -> int:
+    """Print files at or over the limit; exit 1 if any."""
     repo = Path(__file__).resolve().parent.parent
     too_long = []
     for root in ROOTS:

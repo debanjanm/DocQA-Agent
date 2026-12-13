@@ -28,6 +28,7 @@ RAW_EXTENSIONS = {".htm", ".html", ".pdf"}
 
 
 def to_markdown(raw_path: Path, meta: dict) -> str:
+    """Convert one raw file (HTML or PDF) to KB Markdown; SEC filings also get part/item headings."""
     if raw_path.suffix.lower() == ".pdf":
         return pdf_to_markdown(raw_path)
     md = html_to_markdown(raw_path.read_text(encoding="utf-8", errors="ignore"))
@@ -54,6 +55,7 @@ def build_file(raw_path: Path, kb_dir: Path, manifest: Manifest) -> bool:
 
 
 def build_kb(src: Path, slug: str, *, force: bool = False) -> dict:
+    """Transform every raw file in `src` into data/kbs/<slug>/; returns counts."""
     try:
         get_kb(slug)
     except KeyError:
@@ -76,6 +78,7 @@ def build_kb(src: Path, slug: str, *, force: bool = False) -> dict:
 
 
 def main() -> None:
+    """CLI entry point."""
     configure_logging(plain=True)
     parser = argparse.ArgumentParser(description="Parse raw files into clean Markdown inside a knowledge base.")
     parser.add_argument("--src", required=True, help="Raw folder, e.g. data/raw/sec or data/raw/arxiv/<topic>.")

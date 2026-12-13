@@ -7,6 +7,7 @@ _NOISY_LOGGERS = ("httpx", "httpcore", "urllib3")
 
 
 def configure_logging(*, plain: bool = False) -> None:
+    """Configure root logging once; `plain=True` drops timestamps for CLI scripts."""
     level = os.environ.get("LOG_LEVEL", "INFO").upper()
     fmt = "%(message)s" if plain else "%(asctime)s %(levelname)-8s %(name)s: %(message)s"
     logging.basicConfig(level=level, format=fmt, datefmt="%Y-%m-%d %H:%M:%S")

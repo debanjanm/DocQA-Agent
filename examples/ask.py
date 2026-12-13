@@ -16,6 +16,7 @@ from etl.logging_config import configure_logging
 
 
 def main() -> None:
+    """CLI entry point."""
     load_dotenv(Path(__file__).resolve().parent.parent / ".env")
     configure_logging(plain=True)
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])

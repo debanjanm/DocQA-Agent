@@ -178,6 +178,12 @@ To build a KB from downloaded web data, use the ETL stages above.
 No code changes or backend restart needed — `/kbs` picks up new KBs live
 either way.
 
+## Code quality
+
+Black formatting, isort-ordered imports, type hints and Google-style docstrings on every
+function, cognitive complexity ≤ 15 and a 400-line file limit, all enforced in CI. See
+[CONTRIBUTING.md](CONTRIBUTING.md); run every check locally with `scripts/check.sh`.
+
 ## Project structure
 
 ```

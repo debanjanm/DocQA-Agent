@@ -1,5 +1,7 @@
-"""Cross-agent memory layer: long-term facts about the user, extracted from
-every conversation and injected into every agent's system prompt.
+"""Cross-agent memory layer.
+
+Long-term facts about the user, extracted from every conversation and injected into every agent's system
+prompt.
 
 Backed by ChromaDB (vectors, local embeddings). Ported from AIF-Remembrane's
 Mem0-architecture pipeline (vector half only — no entity graph). See
@@ -22,6 +24,7 @@ _manager: MemoryManager | None = None
 
 
 def get_memory_manager() -> MemoryManager:
+    """Return the process-wide MemoryManager, creating it on first use."""
     global _manager
     if _manager is None:
         _manager = MemoryManager(ChromaMemoryStore())

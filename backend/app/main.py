@@ -1,10 +1,10 @@
-"""FastAPI backend: agents, KBs, conversations (SQLite-persisted), streamed chat.
-"""
+"""FastAPI backend: agents, KBs, conversations (SQLite-persisted), streamed chat."""
 
 import json
 import logging
 import threading
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, Literal
 
@@ -34,6 +34,8 @@ from etl.kb import (  # noqa: E402
 )
 from etl.load.ingest import ingest_kb  # noqa: E402
 
+# ── App setup ────────────────────────────────────────────────────────────────
+
 configure_logging()
 logger = logging.getLogger(__name__)
 db.init_db()
@@ -58,13 +60,20 @@ app.add_middleware(
 )
 
 
+# ── Request models ───────────────────────────────────────────────────────────
+
+
 class ChatRequest(BaseModel):
+    """Body of POST /chat."""
+
     conversation_id: int
     message: str
     mode: Literal["instant", "deep"] = "instant"
 
 
 class CreateConversationRequest(BaseModel):
+    """Body of POST /conversations."""
+
     agent_type: str
     source_type: str
     source_ref: str
@@ -81,19 +90,26 @@ def _validate_source(agent_type: str, source_type: str, source_ref: str) -> None
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+# ── Knowledge bases ──────────────────────────────────────────────────────────
+
+
 @app.get("/kbs")
-def list_kbs():
+def list_kbs() -> list[dict]:
+    """List knowledge bases."""
     return [{"slug": kb.slug, "name": kb.name, "description": kb.description} for kb in list_knowledge_bases()]
 
 
 class CreateKbRequest(BaseModel):
+    """Body of POST /kbs."""
+
     name: str
     description: str = ""
     slug: str | None = None
 
 
 @app.post("/kbs")
-def create_kb_endpoint(req: CreateKbRequest):
+def create_kb_endpoint(req: CreateKbRequest) -> dict:
+    """Create a knowledge base."""
     try:
         kb = create_kb(req.name, req.description, req.slug)
     except FileExistsError as exc:
@@ -104,7 +120,8 @@ def create_kb_endpoint(req: CreateKbRequest):
 
 
 @app.delete("/kbs/{slug}")
-def delete_kb_endpoint(slug: str):
+def delete_kb_endpoint(slug: str) -> dict:
+    """Delete a knowledge base and its index."""
     try:
         delete_kb(slug)
     except KeyError as exc:
@@ -113,7 +130,8 @@ def delete_kb_endpoint(slug: str):
 
 
 @app.get("/kbs/{slug}/documents")
-def list_kb_documents_endpoint(slug: str):
+def list_kb_documents_endpoint(slug: str) -> list[dict]:
+    """List a knowledge base's source documents."""
     try:
         return list_kb_documents(slug)
     except KeyError as exc:
@@ -121,7 +139,8 @@ def list_kb_documents_endpoint(slug: str):
 
 
 @app.post("/kbs/{slug}/documents")
-async def upload_kb_document_endpoint(slug: str, file: UploadFile = File(...)):
+async def upload_kb_document_endpoint(slug: str, file: UploadFile = File(...)) -> dict:
+    """Upload a source document into a knowledge base."""
     try:
         filename = save_kb_document(slug, file.filename or "", await file.read())
     except KeyError as exc:
@@ -132,7 +151,8 @@ async def upload_kb_document_endpoint(slug: str, file: UploadFile = File(...)):
 
 
 @app.delete("/kbs/{slug}/documents/{filename}")
-def delete_kb_document_endpoint(slug: str, filename: str):
+def delete_kb_document_endpoint(slug: str, filename: str) -> dict:
+    """Delete a source document from a knowledge base."""
     try:
         delete_kb_document(slug, filename)
     except KeyError as exc:
@@ -143,7 +163,8 @@ def delete_kb_document_endpoint(slug: str, filename: str):
 
 
 @app.post("/kbs/{slug}/ingest")
-def ingest_kb_endpoint(slug: str):
+def ingest_kb_endpoint(slug: str) -> dict:
+    """Re-index a knowledge base (incremental)."""
     try:
         kb = get_kb(slug)
     except KeyError as exc:
@@ -151,20 +172,28 @@ def ingest_kb_endpoint(slug: str):
     return ingest_kb(kb)
 
 
+# ── Conversations ────────────────────────────────────────────────────────────
+
+
 @app.post("/conversations")
-def create_conversation(req: CreateConversationRequest):
+def create_conversation(req: CreateConversationRequest) -> dict | None:
+    """Create a conversation bound to one agent and source."""
     _validate_source(req.agent_type, req.source_type, req.source_ref)
     conversation_id = db.create_conversation(req.agent_type, req.source_type, req.source_ref)
     return db.get_conversation(conversation_id)
 
 
 @app.get("/conversations")
-def list_conversations(agent_type: str | None = None, source_type: str | None = None, source_ref: str | None = None):
+def list_conversations(
+    agent_type: str | None = None, source_type: str | None = None, source_ref: str | None = None
+) -> list[dict]:
+    """List conversations, optionally filtered."""
     return db.list_conversations(agent_type, source_type, source_ref)
 
 
 @app.get("/conversations/{conversation_id}")
-def get_conversation(conversation_id: int):
+def get_conversation(conversation_id: int) -> dict:
+    """Return one conversation."""
     conversation = db.get_conversation(conversation_id)
     if conversation is None:
         raise HTTPException(status_code=404, detail=f"Unknown conversation: {conversation_id}")
@@ -172,15 +201,21 @@ def get_conversation(conversation_id: int):
 
 
 @app.get("/conversations/{conversation_id}/messages")
-def get_conversation_messages(conversation_id: int):
+def get_conversation_messages(conversation_id: int) -> list[dict]:
+    """Return a conversation's messages."""
     if db.get_conversation(conversation_id) is None:
         raise HTTPException(status_code=404, detail=f"Unknown conversation: {conversation_id}")
     return db.get_messages(conversation_id)
 
 
+# ── Chat ─────────────────────────────────────────────────────────────────────
+
+
 def _store_memory_background(user_message: str, assistant_message: str, scope: MemoryScope) -> None:
-    """Runs the extract->update->store memory pipeline off the request thread
-    so it never adds latency to the streamed chat response."""
+    """Run the extract->update->store memory pipeline off the request thread.
+
+    Keeps memory storage from adding latency to the streamed chat response.
+    """
     try:
         result = memory_manager.add(user_message, assistant_message, scope)
         logger.info("memory stored user_id=%s %s", scope.user_id, result.summary())
@@ -189,7 +224,12 @@ def _store_memory_background(user_message: str, assistant_message: str, scope: M
 
 
 @app.post("/chat")
-def chat(req: ChatRequest):
+def chat(req: ChatRequest) -> StreamingResponse:
+    """Stream the agent's answer to a chat message as server-sent events.
+
+    Stores the user message and the final answer, injects recalled memories, and stores new
+    memories in the background after the answer completes.
+    """
     conversation = db.get_conversation(req.conversation_id)
     if conversation is None:
         raise HTTPException(status_code=404, detail=f"Unknown conversation: {req.conversation_id}")
@@ -199,7 +239,12 @@ def chat(req: ChatRequest):
 
     logger.info(
         "chat request conversation_id=%d agent_type=%s source_type=%s source_ref=%s mode=%s message_len=%d",
-        req.conversation_id, agent_type, source_type, source_ref, req.mode, len(req.message),
+        req.conversation_id,
+        agent_type,
+        source_type,
+        source_ref,
+        req.mode,
+        len(req.message),
     )
 
     db.append_message(req.conversation_id, "user", req.message)
@@ -213,7 +258,7 @@ def chat(req: ChatRequest):
         raise HTTPException(status_code=400, detail=f"Unknown agent_type: {agent_type}")
     citations = CitationLog()
 
-    def event_stream():
+    def event_stream() -> Iterator[str]:
         start = time.monotonic()
         chunk_count = 0
         parts: list[str] = []
@@ -235,7 +280,11 @@ def chat(req: ChatRequest):
                     ).start()
             logger.info(
                 "chat response conversation_id=%d agent_type=%s chunks=%d chars=%d duration=%.2fs",
-                req.conversation_id, agent_type, chunk_count, len(full_text), time.monotonic() - start,
+                req.conversation_id,
+                agent_type,
+                chunk_count,
+                len(full_text),
+                time.monotonic() - start,
             )
         except Exception as exc:
             logger.exception("chat stream failed conversation_id=%d agent_type=%s", req.conversation_id, agent_type)
