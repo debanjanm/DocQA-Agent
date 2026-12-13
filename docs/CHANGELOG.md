@@ -7,6 +7,14 @@ verified live) stays in [PLAN.md](PLAN.md) — this file is the terse index.
 
 ## [Unreleased]
 
+### Changed
+- Restructured to match Agentic-IDP: agent, retrieval, memory and model config moved from
+  `backend/` into a new top-level `ai/` package; the FastAPI app, SQLite store and logging setup
+  live in `backend/app/`. Layering `etl <- ai <- backend` is enforced by `tests/test_boundaries.py`.
+  Tests now mirror the packages (`tests/ai/`, `tests/backend/`, `tests/etl/`, `tests/evals/`).
+- CI quality gates: ruff, mypy, bandit, pytest with coverage, pip-audit (advisory) and a
+  400-line file limit; `ingest_kb` and the Streamlit `chat_page` split under the complexity limit.
+
 ### Added
 - `evals/` (top-level, imports `backend` + `etl`, nothing imports it): `evals/retrieval.py` +
   `scripts/run_eval.sh fetch|run`, an offline batch retrieval eval on Docugami's sec-10-q (20 PDFs,

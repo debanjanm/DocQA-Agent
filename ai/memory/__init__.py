@@ -6,15 +6,15 @@ Mem0-architecture pipeline (vector half only — no entity graph). See
 manager.py for the orchestrator, models.py for the data shapes.
 
 Usage:
-    from backend.memory import get_memory_manager
+    from ai.memory import get_memory_manager
     manager = get_memory_manager()
     context = manager.get_context(query, scope)
 """
 
 import logging
 
-from backend.memory.chroma_store import ChromaMemoryStore
-from backend.memory.manager import MemoryManager
+from ai.memory.chroma_store import ChromaMemoryStore
+from ai.memory.manager import MemoryManager
 
 logger = logging.getLogger(__name__)
 

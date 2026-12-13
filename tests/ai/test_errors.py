@@ -1,7 +1,7 @@
 import httpx
 import openai
 
-from backend.agents.docqa.errors import friendly_error
+from ai.agent.errors import friendly_error
 
 
 def _status_error(cls, status):

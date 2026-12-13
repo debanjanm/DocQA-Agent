@@ -1,6 +1,6 @@
 from langchain_core.documents import Document
 
-from backend.knowledge.retrieval import _filter_by_period, _parse_query_period, _rrf_merge
+from ai.retrieval import _filter_by_period, _parse_query_period, _rrf_merge
 
 
 def test_parse_query_period_requires_both_year_and_quarter():

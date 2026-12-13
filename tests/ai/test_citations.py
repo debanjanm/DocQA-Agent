@@ -1,6 +1,6 @@
 from langchain_core.documents import Document
 
-from backend.agents.docqa.citations import CitationLog, source_label
+from ai.agent.citations import CitationLog, source_label
 
 
 def _doc(source, idx, page=None, url=None):

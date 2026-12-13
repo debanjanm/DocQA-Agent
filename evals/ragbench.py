@@ -8,7 +8,7 @@ Deliberately reuses Shonku's existing pipeline instead of building a parallel
 one: the fetched corpus becomes a normal KB under data/kbs/ragbench-eval/,
 ingested via the unchanged `etl.load.ingest` (same FAISS+BM25
 hybrid index everything else uses), then scored with the unchanged
-`backend.knowledge.retrieval.search()` — this evaluates the real retrieval path, not a
+`ai.retrieval.search()` — this evaluates the real retrieval path, not a
 simulation of it.
 
 Relevance is judged at paper level (did the correct paper's chunk appear in
@@ -21,7 +21,7 @@ Run:
     scripts/run_etl.sh load --kb ragbench-eval
         # normal ingest — builds the FAISS+BM25 index like any other KB
     python -m evals.ragbench --run
-        # scores backend.knowledge.retrieval.search() against the ground truth
+        # scores ai.retrieval.search() against the ground truth
 """
 
 import argparse
@@ -30,8 +30,8 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from backend.core.logging_config import configure_logging
-from backend.knowledge.retrieval import search
+from ai.retrieval import search
+from etl.logging_config import configure_logging
 from etl.paths import KB_DATA_DIR
 
 logger = logging.getLogger(__name__)

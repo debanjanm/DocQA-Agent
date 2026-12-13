@@ -10,16 +10,16 @@ live in [PLAN.md](PLAN.md)'s Done section — linked below, not duplicated.
 flowchart TD
     FW["frontend (Streamlit)"]
 
-    subgraph Backend["FastAPI (backend/api/main.py)"]
+    subgraph Backend["FastAPI (backend/app/main.py)"]
         API["/chat, /conversations, /kbs"]
     end
 
-    DocQA["docqa agent (backend/agents/docqa/)"]
+    DB["backend/app/db.py (SQLite)"]
 
-    subgraph Shared["Shared backend modules"]
-        Retrieval["knowledge/retrieval.py (FAISS+BM25 RRF)"]
+    subgraph AI["ai/ (agent, retrieval, memory)"]
+        DocQA["agent/ (deepagents docqa)"]
+        Retrieval["retrieval.py (FAISS+BM25 RRF)"]
         Memory["memory/ (extract + similarity replace, vector-only)"]
-        DB["core/db.py (SQLite)"]
     end
 
     subgraph External

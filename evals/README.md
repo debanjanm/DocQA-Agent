@@ -1,7 +1,7 @@
 # evals
 
 Offline batch evals. Dev tools, run on demand (not by pytest, not by the backend).
-Dependency rule: `evals` imports `backend` and `etl`; nothing imports `evals`
+Dependency rule: `evals` imports `ai` and `etl`; nothing imports `evals`
 (checked in `tests/evals/`).
 
 ## `retrieval.py` — Docugami sec-10-q
@@ -37,7 +37,7 @@ scripts/run_eval.sh run --agent [--sample 30] [--modes instant,deep] [--type "Mu
 ```
 
 Runs `make_kb_agent` on an evenly spaced sample of one question type and records every `search()` the
-agent makes (the module's `search` is wrapped during the run; `backend/` is not changed). Needs
+agent makes (the module's `search` is wrapped during the run; `ai/` is not changed). Needs
 `OPENROUTER_API_KEY` in the environment (or in `.env`, which the script reads but never writes) and
 costs tokens: about `--sample` x number of modes model runs. Report: `data/raw/docugami/agent_report.json`.
 

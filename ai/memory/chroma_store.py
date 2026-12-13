@@ -15,7 +15,7 @@ from chromadb import Collection
 from chromadb.api.types import Documents, Embeddings, Where
 from chromadb.utils.embedding_functions import EmbeddingFunction
 
-from backend.memory.models import Memory, MemoryMetadata, MemoryScope, ScoredMemory
+from ai.memory.models import Memory, MemoryMetadata, MemoryScope, ScoredMemory
 
 logger = logging.getLogger(__name__)
 

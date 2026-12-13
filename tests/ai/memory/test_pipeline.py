@@ -1,8 +1,8 @@
 import json
 from datetime import datetime, timedelta
 
-from backend.memory import pipeline
-from backend.memory.models import (
+from ai.memory import pipeline
+from ai.memory.models import (
     Memory,
     MemoryMetadata,
     MemoryScope,

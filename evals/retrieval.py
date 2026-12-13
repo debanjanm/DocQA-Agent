@@ -1,7 +1,7 @@
 """Offline retrieval eval on Docugami's sec-10-q set (MIT): 20 quarterly-report PDFs for
 AAPL/AMZN/INTC/MSFT/NVDA and 195 human-reviewed questions.
 
-Scores the real `backend.knowledge.retrieval.search()` against the files each answer was
+Scores the real `ai.retrieval.search()` against the files each answer was
 written from. No LLM, no API key. The PDFs go through the normal ETL into their own KB
 (`sec-10q-eval`), so the eval covers the PDF path (not the SEC HTML path).
 
@@ -101,10 +101,10 @@ def fetch() -> None:
 
 
 def run(k: int) -> None:
-    from backend.knowledge.retrieval import search  # heavy import (embeddings), only when scoring
+    from ai.retrieval import search  # heavy import (embeddings), only when scoring
 
     configure_logging(plain=True)
-    logging.getLogger("backend").setLevel(logging.WARNING)  # one INFO line per search is noise here
+    logging.getLogger("ai").setLevel(logging.WARNING)  # one INFO line per search is noise here
     if not QNA_CSV.exists():
         raise SystemExit("qna_data.csv missing - run `scripts/run_eval.sh fetch` first.")
     questions = load_questions()
@@ -135,10 +135,10 @@ def run(k: int) -> None:
 def ask_agent(question: str, mode: str) -> dict:
     """Run the real agent on one question and record every search it makes.
 
-    Wraps the `search` the agent's tool calls (module attribute), so nothing in backend changes.
+    Wraps the `search` the agent's tool calls (module attribute), so nothing in ai changes.
     """
-    from backend.agents.docqa import agent as agent_mod
-    from backend.agents.docqa.citations import CitationLog
+    from ai.agent import agent as agent_mod
+    from ai.agent.citations import CitationLog
 
     searches: list[list[str]] = []
     real_search = agent_mod.search
@@ -185,7 +185,7 @@ def summarize_agent(rows: list[dict]) -> dict:
 
 def run_agent(modes: list[str], sample: int, qtype: str) -> None:
     configure_logging(plain=True)
-    for noisy in ("backend", "deepagents", "langchain"):
+    for noisy in ("ai", "backend", "deepagents", "langchain"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
     if not os.environ.get("OPENROUTER_API_KEY"):
         raise SystemExit("OPENROUTER_API_KEY is not set. Export it (or put it in .env) - --agent calls real models.")

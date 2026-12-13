@@ -12,7 +12,7 @@ from datetime import datetime
 
 from langchain_openai import ChatOpenAI
 
-from backend.memory.models import ExtractedFact, MemoryScope, ScoredMemory
+from ai.memory.models import ExtractedFact, MemoryScope, ScoredMemory
 
 logger = logging.getLogger(__name__)
 

@@ -24,7 +24,7 @@ check_untyped_defs = true
 exclude = ["^tests/"]
 
 [tool.coverage.run]
-source = ["backend", "etl", "evals"]
+source = ["ai", "backend", "etl", "evals"]
 branch = true
 
 [tool.coverage.report]

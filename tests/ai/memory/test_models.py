@@ -1,4 +1,4 @@
-from backend.memory.models import MemoryScope
+from ai.memory.models import MemoryScope
 
 
 def test_to_filter_user_only():

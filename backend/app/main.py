@@ -17,13 +17,13 @@ from pydantic import BaseModel
 
 load_dotenv(Path(__file__).resolve().parent.parent.parent / ".env")
 
-from backend.agents.docqa.agent import make_kb_agent  # noqa: E402
-from backend.agents.docqa.citations import CitationLog  # noqa: E402
-from backend.agents.docqa.errors import friendly_error  # noqa: E402
-from backend.core import db  # noqa: E402
-from backend.core.logging_config import configure_logging  # noqa: E402
-from backend.memory import get_memory_manager  # noqa: E402
-from backend.memory.models import MemoryScope  # noqa: E402
+from ai.agent.agent import make_kb_agent  # noqa: E402
+from ai.agent.citations import CitationLog  # noqa: E402
+from ai.agent.errors import friendly_error  # noqa: E402
+from ai.memory import get_memory_manager  # noqa: E402
+from ai.memory.models import MemoryScope  # noqa: E402
+from backend.app import db  # noqa: E402
+from backend.app.logging_config import configure_logging  # noqa: E402
 from etl.kb import (  # noqa: E402
     create_kb,
     delete_kb,

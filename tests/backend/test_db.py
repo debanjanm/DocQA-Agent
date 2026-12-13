@@ -1,6 +1,6 @@
 import pytest
 
-from backend.core import db
+from backend.app import db
 
 
 @pytest.fixture(autouse=True)

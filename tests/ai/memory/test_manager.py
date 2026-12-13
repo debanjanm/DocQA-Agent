@@ -1,6 +1,6 @@
-from backend.memory import manager as manager_module
-from backend.memory.manager import MemoryManager
-from backend.memory.models import ExtractedFact, Memory, MemoryScope, ScoredMemory
+from ai.memory import manager as manager_module
+from ai.memory.manager import MemoryManager
+from ai.memory.models import ExtractedFact, Memory, MemoryScope, ScoredMemory
 
 SCOPE = MemoryScope(user_id="u1", agent_id="docqa")
 

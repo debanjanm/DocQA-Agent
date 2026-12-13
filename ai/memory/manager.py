@@ -8,9 +8,9 @@ DELETE. Sync port of AIF-Remembrane's memory/manager.py, vector half only.
 import logging
 from datetime import datetime
 
-from backend.memory import pipeline
-from backend.memory.chroma_store import ChromaMemoryStore
-from backend.memory.models import Memory, MemoryScope, MemoryUpdateResult, ScoredMemory
+from ai.memory import pipeline
+from ai.memory.chroma_store import ChromaMemoryStore
+from ai.memory.models import Memory, MemoryScope, MemoryUpdateResult, ScoredMemory
 from etl.embeddings import get_embeddings
 
 logger = logging.getLogger(__name__)

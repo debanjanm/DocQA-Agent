@@ -1,8 +1,8 @@
 # ETL: Extract → Transform → Load
 
 How documents get from a source into a knowledge base (KB) the agent can search.
-The ETL is its own top-level package, `etl/`. It imports nothing from `backend/` (a test
-enforces this); the backend imports `etl` for the few things both sides must agree on.
+The ETL is its own top-level package, `etl/`. It imports nothing from `ai/` or `backend/` (a test
+enforces this); `ai/` imports `etl` for the few things both sides must agree on.
 Run it through `scripts/run_etl.sh` (it builds the venv on first use) or call the modules
 directly with `python -m etl.<stage>.<module>`.
 
@@ -43,7 +43,7 @@ Load writes what search reads, so these live in `etl/` and the backend imports t
 | `etl/embeddings.py` | the embedding model, used for chunks at Load time and for queries at search time |
 | `etl/index_store.py` | index file format and location, and the BM25 tokenizer |
 
-The backend's `search()` (`backend/knowledge/retrieval.py`) keeps only query-time logic: the
+The `search()` in `ai/retrieval.py` keeps only query-time logic: the
 exact-period filter, rank fusion, and the in-memory index cache.
 
 ## Where to change things (swap points)

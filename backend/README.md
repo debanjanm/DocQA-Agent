@@ -1,26 +1,16 @@
 # backend
 
-FastAPI backend. One deepagents agent (docqa) behind a `/chat` endpoint,
-shared retrieval/persistence/memory underneath. The data side (fetching, cleaning,
-indexing documents) is the separate `etl/` package; the backend imports it for the KB
-registry (`etl.kb`), the embedding model and the index reader, and for the
-`/kbs/{slug}/ingest` endpoint (`etl.load.ingest.ingest_kb`). `etl` never imports `backend`.
+FastAPI service around the `ai/` layer. It owns HTTP, persistence and process setup; the
+agent, retrieval and memory logic live in `ai/`, the data pipeline in `etl/`.
 
-- `core/` — settings and plumbing: `config.py` (model names per think mode:
-  `ROUTER_EASY_MODEL` = instant, `ROUTER_HARD_MODEL` = deep), `logging_config.py`
-  (`configure_logging(plain=True)` for CLI scripts vs the default for the server),
-  `db.py` (SQLite conversation/message persistence, `data/shonku.db`)
-- `knowledge/retrieval.py` — query-time hybrid FAISS+BM25 search: exact-period filter,
-  RRF merge, in-memory index cache. Index format, embedding model and tokenizer come from
-  `etl/` so the writer and the reader can't disagree
-- `agents/docqa/` — the agent itself (see its own README)
-- `memory/` — long-term memory, consumed by the agent (see its own README)
-- `api/main.py` — the FastAPI app itself: `/kbs` (+ CRUD —
-  create/delete a KB, list/upload/delete its documents, trigger ingest),
-  `/conversations`, `/chat`
+- `app/main.py` — the FastAPI app: `/kbs` (+ CRUD: create/delete a KB, list/upload/delete
+  its documents, trigger ingest via `etl.load.ingest.ingest_kb`), `/conversations`, `/chat`
+- `app/db.py` — SQLite conversation/message persistence (`data/shonku.db`)
+- `app/logging_config.py` — `configure_logging(plain=True)` for CLI scripts vs the
+  default for the server
 
-Tests: `pytest` from repo root runs `tests/` (mocked LLM calls, no network,
-no API cost) — RRF merge/tokenize/period parsing, memory extraction/update
-JSON parsing, `MemoryScope` filtering, `db.py` CRUD. `pytest.ini` scopes
-default collection to `tests/` only; the offline evals in top-level `evals/`
-are run explicitly (`scripts/run_eval.sh`), not by CI.
+Run with `scripts/run_backend.sh` (or `uvicorn backend.app.main:app --reload`).
+
+Tests: `pytest` from repo root runs `tests/` (mocked LLM calls, no network, no API cost).
+`pytest.ini` scopes default collection to `tests/` only; the offline evals in top-level
+`evals/` are run explicitly (`scripts/run_eval.sh`), not by CI.
