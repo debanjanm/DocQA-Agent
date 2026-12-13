@@ -57,7 +57,7 @@ def get_model(model_name: str) -> ChatOpenAI:
     logger.info("creating chat model via openrouter model=%s", model_name)
     return ChatOpenAI(
         model=model_name,
-        api_key=os.environ["OPENROUTER_API_KEY"],
+        api_key=os.environ["OPENROUTER_API_KEY"],  # type: ignore[arg-type]
         base_url="https://openrouter.ai/api/v1",
         streaming=True,
     )

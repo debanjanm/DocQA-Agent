@@ -36,6 +36,6 @@ def get_embeddings() -> HuggingFaceEmbeddings:
         if _embeddings is None:
             logger.info("loading embedding model %s", EMBEDDING_MODEL)
             start = time.monotonic()
-            _embeddings = _SerializedEmbeddings(model_name=EMBEDDING_MODEL)
+            _embeddings = _SerializedEmbeddings(model_name=EMBEDDING_MODEL)  # type: ignore[call-arg]
             logger.info("embedding model loaded in %.2fs", time.monotonic() - start)
         return _embeddings

@@ -82,7 +82,7 @@ class ChromaMemoryStore:
             return []
         try:
             results = self._collection.query(
-                query_embeddings=[query_embedding], n_results=top_k, where=where,
+                query_embeddings=[query_embedding], n_results=top_k, where=where,  # type: ignore[arg-type]
                 include=["documents", "metadatas", "distances"],
             )
         except Exception as e:
@@ -90,7 +90,7 @@ class ChromaMemoryStore:
             if "greater than number of elements" in err or "Number of requested results" in err:
                 try:
                     results = self._collection.query(
-                        query_embeddings=[query_embedding], n_results=1, where=where,
+                        query_embeddings=[query_embedding], n_results=1, where=where,  # type: ignore[arg-type]
                         include=["documents", "metadatas", "distances"],
                     )
                 except Exception:
@@ -100,10 +100,10 @@ class ChromaMemoryStore:
 
         scored: list[ScoredMemory] = []
         ids = results["ids"][0]
-        docs = results["documents"][0]
-        metas = results["metadatas"][0]
-        distances = results["distances"][0]
+        docs = (results["documents"] or [[]])[0]
+        metas = (results["metadatas"] or [[]])[0]
+        distances = (results["distances"] or [[]])[0]
         for mid, doc, meta, dist in zip(ids, docs, metas, distances, strict=True):
             similarity = 1.0 - (dist / 2.0)  # cosine distance 0-2 -> similarity 0-1
-            scored.append(ScoredMemory(memory=_doc_to_memory(mid, doc, meta), score=similarity))
+            scored.append(ScoredMemory(memory=_doc_to_memory(mid, doc, dict(meta)), score=similarity))
         return sorted(scored, key=lambda x: x.score, reverse=True)

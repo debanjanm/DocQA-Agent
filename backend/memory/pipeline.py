@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 def _get_model() -> ChatOpenAI:
     return ChatOpenAI(
         model=os.environ.get("LLM_MODEL", "openai/gpt-5.4-nano"),
-        api_key=os.environ["OPENROUTER_API_KEY"],
+        api_key=os.environ["OPENROUTER_API_KEY"],  # type: ignore[arg-type]
         base_url=os.environ.get("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
     )
 

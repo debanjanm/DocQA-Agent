@@ -124,7 +124,7 @@ def list_kb_documents_endpoint(slug: str):
 @app.post("/kbs/{slug}/documents")
 async def upload_kb_document_endpoint(slug: str, file: UploadFile = File(...)):
     try:
-        filename = save_kb_document(slug, file.filename, await file.read())
+        filename = save_kb_document(slug, file.filename or "", await file.read())
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
