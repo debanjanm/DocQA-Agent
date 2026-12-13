@@ -24,8 +24,8 @@ from pathlib import Path
 
 import requests
 
-from etl.logging_config import configure_logging
 from etl.common import Manifest, atomic_write, make_session, write_sidecar
+from etl.logging_config import configure_logging
 from etl.paths import RAW_DIR
 
 logger = logging.getLogger(__name__)

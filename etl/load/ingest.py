@@ -19,9 +19,10 @@ import re
 import shutil
 import uuid
 from pathlib import Path
+from typing import Any
 
-from langchain_core.documents import Document
 from langchain_community.vectorstores import FAISS
+from langchain_core.documents import Document
 from langchain_text_splitters import MarkdownHeaderTextSplitter, RecursiveCharacterTextSplitter
 
 from etl.common import sidecar_path
@@ -106,7 +107,7 @@ def _split_file(kb: KnowledgeBase, relpath: str, path: Path) -> tuple[list[Docum
     ids = [uuid.uuid4().hex for _ in chunks]
     period_match = _PERIOD_RE.match(path.stem)
     sidecar = _load_sidecar(path)
-    for i, (chunk, chunk_id) in enumerate(zip(chunks, ids)):
+    for i, (chunk, _chunk_id) in enumerate(zip(chunks, ids, strict=True)):
         chunk.metadata.update(
             {
                 "source": relpath,
@@ -129,7 +130,7 @@ def _split_file(kb: KnowledgeBase, relpath: str, path: Path) -> tuple[list[Docum
     return chunks, ids
 
 
-def ingest_kb(kb: KnowledgeBase, *, rebuild: bool = False) -> dict:
+def ingest_kb(kb: KnowledgeBase, *, rebuild: bool = False) -> dict:  # noqa: C901
     kb_dir = KB_DATA_DIR / kb.slug
     index_dir = INDEX_DIR / kb.slug
 
@@ -141,7 +142,7 @@ def ingest_kb(kb: KnowledgeBase, *, rebuild: bool = False) -> dict:
     # non-incremental ingest run) — its vectors aren't accounted for, so
     # reusing it would silently accumulate untracked duplicates. Treat it
     # as absent and rebuild fresh instead.
-    index = None if (rebuild or not manifest["files"]) else load_index_or_none(kb.slug)
+    index: Any = None if (rebuild or not manifest["files"]) else load_index_or_none(kb.slug)
 
     current_files = _discover_source_files(kb_dir)
     current_hashes = {relpath: _hash_file(path) for relpath, path in current_files.items()}

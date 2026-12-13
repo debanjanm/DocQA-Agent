@@ -8,7 +8,7 @@ import json
 import logging
 import os
 import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import requests
@@ -97,6 +97,6 @@ class Manifest:
         return {k: v for k, v in self._data.items() if v["status"] == "failed"}
 
     def _set(self, doc_id: str, entry: dict) -> None:
-        entry["at"] = datetime.now(timezone.utc).isoformat()
+        entry["at"] = datetime.now(UTC).isoformat()
         self._data[doc_id] = entry
         atomic_write(self._path, json.dumps(self._data, indent=2).encode())

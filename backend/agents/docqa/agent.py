@@ -11,8 +11,8 @@ from langchain_openai import ChatOpenAI
 
 from backend.agents.docqa.citations import CitationLog, source_label
 from backend.core.config import get_router_config
-from etl.kb import list_kb_documents
 from backend.knowledge.retrieval import search
+from etl.kb import list_kb_documents
 
 logger = logging.getLogger(__name__)
 

@@ -3,7 +3,6 @@
 import logging
 import os
 
-
 _NOISY_LOGGERS = ("httpx", "httpcore", "urllib3")
 
 

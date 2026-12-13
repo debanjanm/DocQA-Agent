@@ -23,7 +23,7 @@ class KnowledgeBase:
 
 
 def list_knowledge_bases() -> list[KnowledgeBase]:
-    kbs = []
+    kbs: list[KnowledgeBase] = []
     if not KB_DATA_DIR.exists():
         return kbs
     for kb_dir in sorted(KB_DATA_DIR.iterdir()):

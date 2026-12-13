@@ -50,7 +50,7 @@ def backend_or_stop():
 
 # ── Chat ─────────────────────────────────────────────────────────────────────
 
-def chat_page():
+def chat_page():  # noqa: C901
     st.title("DocQA Agent")
     kbs = backend_or_stop()
     if not kbs:
@@ -149,17 +149,16 @@ def kb_page():
     st.title("Knowledge Bases")
     kbs = backend_or_stop()
 
-    with st.expander("Create a knowledge base", expanded=not kbs):
-        with st.form("create-kb", clear_on_submit=True):
-            name = st.text_input("Name")
-            description = st.text_input("Description")
-            if st.form_submit_button("Create") and name.strip():
-                try:
-                    api("POST", "/kbs", json={"name": name.strip(), "description": description.strip()})
-                    get_kbs.clear()
-                    st.rerun()
-                except RuntimeError as exc:
-                    st.error(str(exc))
+    with st.expander("Create a knowledge base", expanded=not kbs), st.form("create-kb", clear_on_submit=True):
+        name = st.text_input("Name")
+        description = st.text_input("Description")
+        if st.form_submit_button("Create") and name.strip():
+            try:
+                api("POST", "/kbs", json={"name": name.strip(), "description": description.strip()})
+                get_kbs.clear()
+                st.rerun()
+            except RuntimeError as exc:
+                st.error(str(exc))
     if not kbs:
         return
 

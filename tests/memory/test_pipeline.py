@@ -1,11 +1,12 @@
 import json
 from datetime import datetime, timedelta
 
-import pytest
-
 from backend.memory import pipeline
 from backend.memory.models import (
-    Memory, MemoryMetadata, MemoryScope, ScoredMemory,
+    Memory,
+    MemoryMetadata,
+    MemoryScope,
+    ScoredMemory,
 )
 
 SCOPE = MemoryScope(user_id="u1", agent_id="docqa")

@@ -20,6 +20,7 @@ import os
 import re
 from collections import defaultdict
 from pathlib import Path
+from typing import Any
 
 from etl.common import atomic_write, looks_like_pdf, make_session
 from etl.logging_config import configure_logging
@@ -118,7 +119,7 @@ def run(k: int) -> None:
         groups["ALL"].append(r)
         groups[f"type: {r['type']}"].append(r)
         groups[f"chunk: {r['chunk']}"].append(r)
-    report = {name: summarize(rs) for name, rs in groups.items()}
+    report: dict[str, Any] = {name: summarize(rs) for name, rs in groups.items()}
     report["misses"] = [{"question": r["question"], "expected": sorted(r["expected"])} for r in results if not r["first_hit"]]
     REPORT.write_text(json.dumps(report, indent=2))
 

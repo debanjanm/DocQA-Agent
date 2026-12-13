@@ -1,0 +1,36 @@
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["data"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "C90", "S", "SIM"]
+ignore = [
+    "S101",  # asserts are fine in tests
+    "E501",  # no auto-formatter yet; Sonar/review handles long lines
+    "B008",  # FastAPI File()/Depends() defaults
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 12
+
+[tool.mypy]
+python_version = "3.12"
+ignore_missing_imports = true
+check_untyped_defs = true
+warn_unused_ignores = true
+exclude = ["^tests/"]
+
+[tool.coverage.run]
+source = ["backend", "etl", "evals"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = true
+
+[tool.bandit]
+exclude_dirs = ["tests"]

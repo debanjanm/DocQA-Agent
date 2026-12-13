@@ -5,7 +5,7 @@ scale, no pooling needed.
 
 import logging
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -35,7 +35,7 @@ CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _connect() -> sqlite3.Connection:
@@ -64,6 +64,7 @@ def create_conversation(agent_type: str, source_type: str, source_ref: str) -> i
         "created conversation id=%d agent_type=%s source_type=%s source_ref=%s",
         conversation_id, agent_type, source_type, source_ref,
     )
+    assert conversation_id is not None  # nosec B101
     return conversation_id
 
 

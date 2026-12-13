@@ -19,6 +19,18 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install torch --index-url https://download.pytorch.org/whl/cpu
-          pip install -r requirements.txt
-      - name: Run tests
-        run: pytest -q
+          pip install -r requirements-dev.txt
+      - name: Lint (ruff)
+        run: ruff check .
+      - name: Type check (mypy)
+        run: mypy backend etl evals frontend scripts
+      - name: File length limit (400 lines)
+        run: python scripts/check_file_length.py
+      - name: Security scan (bandit)
+        run: bandit -q -r backend etl evals frontend -c pyproject.toml
+      - name: Tests with coverage
+        run: pytest -q --cov --cov-report=term --cov-report=xml
+      - name: Dependency audit (pip-audit)
+        # Advisory for now: transitive ML deps often have unfixed advisories.
+        continue-on-error: true
+        run: pip-audit -r requirements.txt

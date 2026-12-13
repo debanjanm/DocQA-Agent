@@ -3,7 +3,6 @@
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Optional
 
 
 @dataclass
@@ -13,8 +12,8 @@ class MemoryScope:
     conversation it came from for provenance but is never used to filter —
     recall spans every conversation, not just the one a fact was learned in."""
     user_id: str
-    agent_id: Optional[str] = None
-    run_id: Optional[str] = None
+    agent_id: str | None = None
+    run_id: str | None = None
 
     def to_filter(self) -> dict:
         conditions: list[dict] = [{"user_id": {"$eq": self.user_id}}]
@@ -49,7 +48,7 @@ class Memory:
     id: str
     content: str
     metadata: MemoryMetadata
-    embedding: Optional[list[float]] = None
+    embedding: list[float] | None = None
 
     @classmethod
     def new(cls, content: str, scope: MemoryScope, confidence: float = 1.0) -> "Memory":

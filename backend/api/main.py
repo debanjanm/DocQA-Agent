@@ -6,7 +6,7 @@ import logging
 import threading
 import time
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, HTTPException, UploadFile
@@ -17,18 +17,23 @@ from pydantic import BaseModel
 
 load_dotenv(Path(__file__).resolve().parent.parent.parent / ".env")
 
-from backend.core import db  # noqa: E402
 from backend.agents.docqa.agent import make_kb_agent  # noqa: E402
 from backend.agents.docqa.citations import CitationLog  # noqa: E402
 from backend.agents.docqa.errors import friendly_error  # noqa: E402
-from etl.kb import (  # noqa: E402
-    create_kb, delete_kb, delete_kb_document, get_kb,
-    list_kb_documents, list_knowledge_bases, save_kb_document,
-)
-from etl.load.ingest import ingest_kb  # noqa: E402
+from backend.core import db  # noqa: E402
 from backend.core.logging_config import configure_logging  # noqa: E402
 from backend.memory import get_memory_manager  # noqa: E402
 from backend.memory.models import MemoryScope  # noqa: E402
+from etl.kb import (  # noqa: E402
+    create_kb,
+    delete_kb,
+    delete_kb_document,
+    get_kb,
+    list_kb_documents,
+    list_knowledge_bases,
+    save_kb_document,
+)
+from etl.load.ingest import ingest_kb  # noqa: E402
 
 configure_logging()
 logger = logging.getLogger(__name__)
@@ -37,7 +42,7 @@ db.init_db()
 DEFAULT_USER_ID = "shonku_user"  # single-user app, no auth — one fixed memory owner
 
 try:
-    memory_manager = get_memory_manager()
+    memory_manager: Any = get_memory_manager()
 except Exception:
     # A memory backend hiccup (e.g. Chroma failing to init) shouldn't take
     # the whole backend down — chat just runs without memory recall/storage.

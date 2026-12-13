@@ -33,7 +33,7 @@ class MemoryManager:
             return result
 
         embeddings = get_embeddings().embed_documents([f.content for f in facts])
-        for fact, embedding in zip(facts, embeddings):
+        for fact, embedding in zip(facts, embeddings, strict=True):
             nearest = self._vector.search(embedding, scope, top_k=1)
             if nearest and nearest[0].score >= DEDUPE_THRESHOLD:
                 memory = nearest[0].memory

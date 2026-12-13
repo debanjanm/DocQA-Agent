@@ -9,7 +9,6 @@ API — same model every other KB/eval in Shonku already uses.
 import logging
 import os
 from pathlib import Path
-from typing import Optional
 
 import chromadb
 from chromadb import Collection
@@ -27,15 +26,15 @@ class _NoOpEmbeddingFunction(EmbeddingFunction):
     """We always pass pre-computed embeddings directly; this only stops
     ChromaDB from registering its own default (different dim) model."""
 
-    def __call__(self, input: Documents) -> Embeddings:  # type: ignore[override]
+    def __call__(self, input: Documents) -> Embeddings:
         raise RuntimeError("_NoOpEmbeddingFunction should never be invoked directly.")
 
 
-def _build_where(scope: MemoryScope) -> Optional[Where]:
-    return scope.to_filter()  # type: ignore[return-value]
+def _build_where(scope: MemoryScope) -> Where | None:
+    return scope.to_filter()
 
 
-def _doc_to_memory(id: str, document: str, metadata: dict, embedding: Optional[list[float]] = None) -> Memory:
+def _doc_to_memory(id: str, document: str, metadata: dict, embedding: list[float] | None = None) -> Memory:
     scope = MemoryScope(
         user_id=metadata.get("user_id", ""),
         agent_id=metadata.get("agent_id") or None,
@@ -57,7 +56,7 @@ class ChromaMemoryStore:
         path.mkdir(parents=True, exist_ok=True)
         self._collection_name = os.environ.get("CHROMA_COLLECTION", "memories")
         self._chroma = chromadb.PersistentClient(path=str(path))
-        self._collection: Optional[Collection] = self._chroma.get_or_create_collection(
+        self._collection: Collection = self._chroma.get_or_create_collection(
             name=self._collection_name,
             metadata={"hnsw:space": "cosine"},
             embedding_function=_NoOpEmbeddingFunction(),
@@ -104,7 +103,7 @@ class ChromaMemoryStore:
         docs = results["documents"][0]
         metas = results["metadatas"][0]
         distances = results["distances"][0]
-        for mid, doc, meta, dist in zip(ids, docs, metas, distances):
+        for mid, doc, meta, dist in zip(ids, docs, metas, distances, strict=True):
             similarity = 1.0 - (dist / 2.0)  # cosine distance 0-2 -> similarity 0-1
             scored.append(ScoredMemory(memory=_doc_to_memory(mid, doc, meta), score=similarity))
         return sorted(scored, key=lambda x: x.score, reverse=True)

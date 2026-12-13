@@ -28,10 +28,11 @@ import argparse
 import json
 import logging
 from pathlib import Path
+from typing import Any
 
-from etl.paths import KB_DATA_DIR
 from backend.core.logging_config import configure_logging
 from backend.knowledge.retrieval import search
+from etl.paths import KB_DATA_DIR
 
 logger = logging.getLogger(__name__)
 
@@ -76,7 +77,7 @@ def fetch() -> None:
     configure_logging(plain=True)
     logger.info("downloading %s (%s)...", REPO_ID, REPO_SUBFOLDER)
     download_path = Path(
-        snapshot_download(
+        snapshot_download(  # nosec B615
             repo_id=REPO_ID,
             repo_type="dataset",
             allow_patterns=f"{REPO_SUBFOLDER}/*",
@@ -147,7 +148,7 @@ def run_eval() -> None:
                 hits_at_k[k] += 1
 
     n = len(eval_queries)
-    report = {
+    report: dict[str, Any] = {
         "num_queries": n,
         "recall_at_k": {k: round(hits_at_k[k] / n, 4) for k in K_VALUES},
         "mrr": round(sum(reciprocal_ranks) / n, 4),
