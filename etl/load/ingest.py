@@ -130,7 +130,64 @@ def _split_file(kb: KnowledgeBase, relpath: str, path: Path) -> tuple[list[Docum
     return chunks, ids
 
 
-def ingest_kb(kb: KnowledgeBase, *, rebuild: bool = False) -> dict:  # noqa: C901
+def _drop_removed_files(manifest: dict, current_hashes: dict[str, str], index: Any) -> int:
+    """Delete chunks of files that no longer exist and drop them from the manifest."""
+    removed = 0
+    for relpath in list(manifest["files"]):
+        if relpath not in current_hashes:
+            chunk_ids = manifest["files"][relpath]["chunk_ids"]
+            if index is not None and chunk_ids:
+                index.delete(chunk_ids)
+            del manifest["files"][relpath]
+            removed += 1
+    return removed
+
+
+def _embed_new_and_changed(
+    kb: KnowledgeBase,
+    manifest: dict,
+    current_files: dict[str, Path],
+    current_hashes: dict[str, str],
+    index: Any,
+) -> tuple[Any, dict[str, int]]:
+    """Re-embed new or changed files. Returns the (possibly created) index and counts."""
+    counts = {"new": 0, "changed": 0, "unchanged": 0}
+    for relpath, path in current_files.items():
+        prior = manifest["files"].get(relpath)
+        if prior is not None and prior["hash"] == current_hashes[relpath]:
+            counts["unchanged"] += 1
+            continue
+
+        if prior is not None:
+            if index is not None and prior["chunk_ids"]:
+                index.delete(prior["chunk_ids"])
+            counts["changed"] += 1
+        else:
+            counts["new"] += 1
+
+        chunks, ids = _split_file(kb, relpath, path)
+        if chunks:
+            if index is None:
+                index = FAISS.from_documents(chunks, get_embeddings(), ids=ids)
+            else:
+                index.add_documents(chunks, ids=ids)
+        manifest["files"][relpath] = {"hash": current_hashes[relpath], "chunk_ids": ids if chunks else []}
+    return index, counts
+
+
+def _save_indexes(kb: KnowledgeBase, index_dir: Path, index: Any, manifest: dict) -> None:
+    save_index(kb.slug, index)
+    # BM25 has no incremental add/delete API, so it's always rebuilt in full
+    # from the FAISS docstore (cheap: pure term-frequency stats, no embedding
+    # calls) — this also means a plain (non --rebuild) ingest run backfills
+    # bm25.pkl for any KB that predates hybrid search.
+    all_docs = list(index.docstore._dict.values())
+    all_ids = list(index.docstore._dict.keys())
+    save_bm25(kb.slug, all_docs, all_ids)
+    _save_manifest(index_dir, manifest)
+
+
+def ingest_kb(kb: KnowledgeBase, *, rebuild: bool = False) -> dict:
     kb_dir = KB_DATA_DIR / kb.slug
     index_dir = INDEX_DIR / kb.slug
 
@@ -147,47 +204,13 @@ def ingest_kb(kb: KnowledgeBase, *, rebuild: bool = False) -> dict:  # noqa: C90
     current_files = _discover_source_files(kb_dir)
     current_hashes = {relpath: _hash_file(path) for relpath, path in current_files.items()}
 
-    new_count = changed_count = removed_count = unchanged_count = 0
-
-    # Removed files: delete their chunks, drop from manifest.
-    for relpath in list(manifest["files"]):
-        if relpath not in current_hashes:
-            chunk_ids = manifest["files"][relpath]["chunk_ids"]
-            if index is not None and chunk_ids:
-                index.delete(chunk_ids)
-            del manifest["files"][relpath]
-            removed_count += 1
-
-    # New / changed files: re-embed.
-    for relpath, path in current_files.items():
-        prior = manifest["files"].get(relpath)
-        if prior is not None and prior["hash"] == current_hashes[relpath]:
-            unchanged_count += 1
-            continue
-
-        if prior is not None:
-            if index is not None and prior["chunk_ids"]:
-                index.delete(prior["chunk_ids"])
-            changed_count += 1
-        else:
-            new_count += 1
-
-        chunks, ids = _split_file(kb, relpath, path)
-        if not chunks:
-            manifest["files"][relpath] = {"hash": current_hashes[relpath], "chunk_ids": []}
-            continue
-
-        if index is None:
-            index = FAISS.from_documents(chunks, get_embeddings(), ids=ids)
-        else:
-            index.add_documents(chunks, ids=ids)
-
-        manifest["files"][relpath] = {"hash": current_hashes[relpath], "chunk_ids": ids}
+    removed_count = _drop_removed_files(manifest, current_hashes, index)
+    index, counts = _embed_new_and_changed(kb, manifest, current_files, current_hashes, index)
 
     total_chunks = sum(len(f["chunk_ids"]) for f in manifest["files"].values())
     summary = {
-        "new": new_count, "changed": changed_count,
-        "removed": removed_count, "unchanged": unchanged_count,
+        "new": counts["new"], "changed": counts["changed"],
+        "removed": removed_count, "unchanged": counts["unchanged"],
         "total_chunks": total_chunks,
     }
 
@@ -197,18 +220,10 @@ def ingest_kb(kb: KnowledgeBase, *, rebuild: bool = False) -> dict:  # noqa: C90
         logger.warning("[%s] no ingestible content, skipped (removed stale index if any)", kb.slug)
         return summary
 
-    save_index(kb.slug, index)
-    # BM25 has no incremental add/delete API, so it's always rebuilt in full
-    # from the FAISS docstore (cheap: pure term-frequency stats, no embedding
-    # calls) — this also means a plain (non --rebuild) ingest run backfills
-    # bm25.pkl for any KB that predates hybrid search.
-    all_docs = list(index.docstore._dict.values())
-    all_ids = list(index.docstore._dict.keys())
-    save_bm25(kb.slug, all_docs, all_ids)
-    _save_manifest(index_dir, manifest)
+    _save_indexes(kb, index_dir, index, manifest)
     logger.info(
         "[%s] new=%d changed=%d removed=%d unchanged=%d -> %d chunks",
-        kb.slug, new_count, changed_count, removed_count, unchanged_count, total_chunks,
+        kb.slug, counts["new"], counts["changed"], removed_count, counts["unchanged"], total_chunks,
     )
     return summary
 
