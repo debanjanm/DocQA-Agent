@@ -55,7 +55,7 @@ Other ways in:
 - **Docker:** `docker compose -f docker/docker-compose.yml up --build` runs backend and UI
   (see [docker/README.md](docker/README.md)).
 - **No server at all:** `python -m examples.ask --kb hr-policies "How many PTO days do I get?"`
-  ([examples/](examples/)), or explore step by step in [notebooks/](notebooks/).
+  ([examples/](examples/)), or explore step by step in [nbs/](nbs/).
 
 ## Ingestion (offline pipeline)
 
@@ -220,7 +220,7 @@ frontend/
   app.py          # Streamlit UI: Chat (KB picker, Instant/Deep) + Knowledge Bases admin
 examples/                   # run search or the agent from the CLI, no backend/UI
   search.py  ask.py       # python -m examples.search | examples.ask --kb <slug> "question"
-notebooks/                  # explore in-process: retrieval, agent modes + tool trace, eval results
+nbs/                        # notebooks: explore in-process: retrieval, agent modes + tool trace, eval results
 docker/
   Dockerfile  docker-compose.yml   # backend + UI containers, data/ mounted from host
 docs/

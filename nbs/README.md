@@ -1,11 +1,11 @@
-# notebooks
+# nbs (notebooks)
 
 Explore DocQA in-process, without running the backend or the UI. Notebooks only call into
 `ai/`, `etl/` and `evals/`; no logic lives here, so anything worth keeping moves into a package.
 
 ```bash
-pip install -r notebooks/requirements.txt
-jupyter lab notebooks/
+pip install -r nbs/requirements.txt
+jupyter lab nbs/
 ```
 
 | Notebook | What it does | Needs API key |

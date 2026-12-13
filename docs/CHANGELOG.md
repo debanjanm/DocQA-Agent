@@ -16,7 +16,7 @@ verified live) stays in [PLAN.md](PLAN.md) — this file is the terse index.
   400-line file limit; `ingest_kb` and the Streamlit `chat_page` split under the complexity limit.
 
 ### Added
-- `notebooks/` (retrieval, agent Instant vs Deep with tool trace, eval results), `examples/`
+- `nbs/` notebooks (retrieval, agent Instant vs Deep with tool trace, eval results), `examples/`
   (`python -m examples.search|ask`) and `docker/` (Dockerfile + compose for backend and UI).
   `ai/agent/run.py` holds the agent streaming loop, shared by `/chat`, notebooks and examples.
 - `evals/` (top-level, imports `backend` + `etl`, nothing imports it): `evals/retrieval.py` +

@@ -40,4 +40,4 @@ as unverified.
 `sec-10q` needs its filings downloaded first (see [docs/ETL.md](../docs/ETL.md)); use a quarter you downloaded.
 
 For step-by-step exploration (inspect chunks, compare modes, read eval results), use the
-notebooks in [`notebooks/`](../notebooks/).
+notebooks in [`nbs/`](../nbs/).
