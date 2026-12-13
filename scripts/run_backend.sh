@@ -10,4 +10,4 @@ if [ ! -f .env ]; then
 fi
 
 ensure_venv
-exec uvicorn backend.api.main:app --reload --port "${PORT:-8000}" "$@"
+exec uvicorn backend.app.main:app --reload --port "${PORT:-8000}" "$@"

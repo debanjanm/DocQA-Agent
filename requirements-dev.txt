@@ -1,0 +1,8 @@
+-r requirements.txt
+ruff
+mypy
+types-requests
+types-PyYAML
+pytest-cov
+bandit
+pip-audit

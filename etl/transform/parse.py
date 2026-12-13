@@ -9,7 +9,7 @@ numbers; no headings are invented for them.
 
 import re
 
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Tag
 from markdownify import markdownify
 from pypdf import PdfReader
 
@@ -27,7 +27,7 @@ def _cell_text(cell) -> str:
     return re.sub(r"\s+", " ", cell.get_text(" ", strip=True)).replace("\xa0", " ").strip()
 
 
-def _tidy_tables(soup: BeautifulSoup) -> None:
+def _tidy_tables(soup: Tag) -> None:
     """SEC tables use many empty spacer cells and put "$", "%" and ")" in cells of
     their own. Drop the empties and glue those symbols onto their neighbour."""
     for table in soup.find_all("table"):
@@ -37,9 +37,7 @@ def _tidy_tables(soup: BeautifulSoup) -> None:
                 text = _cell_text(cell)
                 if not text:
                     continue
-                if kept and text in (")", "%"):
-                    kept[-1] += text
-                elif kept and kept[-1] in ("$", "("):
+                if kept and text in (")", "%") or kept and kept[-1] in ("$", "("):
                     kept[-1] += text
                 else:
                     kept.append(text)
@@ -57,11 +55,11 @@ def _tidy_tables(soup: BeautifulSoup) -> None:
                 cell.name = "th"
 
 
-def _simplify_math_and_equations(soup: BeautifulSoup) -> None:
+def _simplify_math_and_equations(soup: Tag) -> None:
     """arXiv's HTML renders each formula as MathML plus its TeX source, which reads as the
     formula twice. Keep the TeX once, and unwrap equation tables into plain lines."""
     for math in soup.find_all("math"):
-        tex = (math.get("alttext") or "").strip()
+        tex = str(math.get("alttext") or "").strip()
         math.replace_with(f" ${tex}$ " if tex else " ")
     for table in soup.find_all("table", class_=lambda c: c and ("ltx_eqn_table" in c or "ltx_equation" in c)):
         for number in table.find_all(class_="ltx_eqn_eqno"):

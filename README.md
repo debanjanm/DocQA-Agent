@@ -15,7 +15,7 @@ Fusion — with local sentence-transformers embeddings, no external key
 needed for retrieval itself. Conversations persist in a local SQLite file
 (`data/shonku.db`) — a chat survives a page refresh or a server restart.
 
-A long-term memory layer (`backend/memory/`) runs alongside every chat:
+A long-term memory layer (`ai/memory/`) runs alongside every chat:
 after each turn, an LLM extracts durable facts about the user (name,
 preferences, goals) into ChromaDB (local embeddings), and the next reply
 gets those facts injected into its system prompt. Fully automatic, no UI
@@ -46,9 +46,16 @@ Each script is idempotent: deps reinstall only when `requirements.txt` or
 python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
 # create .env in the repo root with OPENROUTER_API_KEY (variables listed in .env.example)
 scripts/run_etl.sh load              # build/update FAISS indexes from data/kbs
-uvicorn backend.api.main:app --reload      # backend on :8000
+uvicorn backend.app.main:app --reload      # backend on :8000
 streamlit run frontend/app.py                          # frontend on :8501
 ```
+
+Other ways in:
+
+- **Docker:** `docker compose -f docker/docker-compose.yml up --build` runs backend and UI
+  (see [docker/README.md](docker/README.md)).
+- **No server at all:** `python -m examples.ask --kb hr-policies "How many PTO days do I get?"`
+  ([examples/](examples/)), or explore step by step in [nbs/](nbs/).
 
 ## Ingestion (offline pipeline)
 
@@ -121,7 +128,7 @@ scripts/run_etl.sh load --kb sec-10q-eval
 scripts/run_eval.sh run                                           # Recall@k, MRR, all-sources-covered@k
 ```
 
-Scores `backend.knowledge.retrieval.search()` against [Docugami's sec-10-q](https://github.com/docugami/KG-RAG-datasets/tree/main/sec-10-q)
+Scores `ai.retrieval.search()` against [Docugami's sec-10-q](https://github.com/docugami/KG-RAG-datasets/tree/main/sec-10-q)
 (MIT): did the passages come from the file(s) each answer was written from? Broken down by question
 type and table/text. It covers the PDF path, not the SEC HTML path. See [evals/README.md](evals/README.md).
 
@@ -133,7 +140,7 @@ per turn, vector-only (no entity graph, no LLM update-decision step):
 1. **Extract** — after each chat turn, an LLM (`LLM_MODEL` env var) pulls durable
    facts from the exchange (preferences, biographical details, corrections)
 2. **Store** — embeds each fact (local `sentence-transformers/all-MiniLM-L6-v2`,
-   same model `backend/knowledge/retrieval.py` uses — no OpenRouter embedding cost); if it's
+   same model `ai/retrieval.py` uses — no OpenRouter embedding cost); if it's
    near-identical to an existing memory (similarity ≥ `DEDUPE_THRESHOLD`) it
    replaces that memory (newest wins — this is how corrections work), otherwise it's
    added to ChromaDB (`CHROMA_PERSIST_PATH`, scratch, gitignored)
@@ -174,26 +181,27 @@ either way.
 ## Project structure
 
 ```
-backend/                    # serves chat; imports etl, never the reverse
-  core/
-    config.py             # easy/hard model names (instant -> easy, deep -> hard)
-    logging_config.py     # logging setup
-    db.py                 # SQLite conversation/message persistence
-  knowledge/
-    retrieval.py          # query-time hybrid search: period filter, RRF merge, index cache
-  memory/                    # long-term memory (extract + similarity replace, vector-only)
-    manager.py                  # orchestrator, called from main.py before/after each chat turn
-    chroma_store.py               # vector store (local embeddings, data/chroma/)
-    pipeline.py                     # fact-extraction LLM call + context synthesis
-    models.py                         # Memory / MemoryScope / ExtractedFact / etc.
-  agents/docqa/
+ai/                         # agent + retrieval + memory; imports etl, never backend
+  config.py               # easy/hard model names (instant -> easy, deep -> hard)
+  retrieval.py            # query-time hybrid search: period filter, RRF merge, index cache
+  agent/
     agent.py              # deepagents agent + KB retrieval tool
-    citations.py           # per-turn [n] numbering + verified Sources footer
+    run.py                # stream_answer() / answer(): run the agent without the web stack
+    citations.py          # per-turn [n] numbering + verified Sources footer
+    errors.py             # user-facing messages for LLM/provider failures
     skills/sec-filing-periods/  # deepagents Agent Skill for cross-quarter comparisons
-  api/
-    main.py   # FastAPI app: /kbs (+ CRUD: create/delete a KB, list/upload/delete
-               # its documents, trigger load), /conversations, /chat
-etl/                        # Extract -> Transform -> Load; imports nothing from backend
+  memory/                 # long-term memory (extract + similarity replace, vector-only)
+    manager.py            # orchestrator, called from main.py before/after each chat turn
+    chroma_store.py       # vector store (local embeddings, data/chroma/)
+    pipeline.py           # fact-extraction LLM call + context synthesis
+    models.py             # Memory / MemoryScope / ExtractedFact / etc.
+backend/                    # serves the API; imports ai + etl, nothing imports it
+  app/
+    main.py               # FastAPI app: /kbs (+ CRUD: create/delete a KB, list/upload/delete
+                          # its documents, trigger load), /conversations, /chat
+    db.py                 # SQLite conversation/message persistence
+    logging_config.py     # logging setup
+etl/                        # Extract -> Transform -> Load; imports nothing from ai or backend
   extract/
     download_sec.py        # SEC EDGAR -> raw HTML in data/raw/sec/ (resumable)
     download_arxiv.py      # arXiv -> raw HTML (PDF fallback) in data/raw/arxiv/<topic>/
@@ -203,13 +211,18 @@ etl/                        # Extract -> Transform -> Load; imports nothing from
   load/
     loaders.py             # file-type -> document loader dispatch
     ingest.py              # splits Markdown by section, embeds, builds FAISS + BM25
-  kb.py  paths.py  embeddings.py  index_store.py   # contracts shared with the backend
+  kb.py  paths.py  embeddings.py  index_store.py   # contracts shared with ai/
   common.py  logging_config.py  requirements.txt
-evals/                      # offline batch evals; imports backend + etl, nothing imports it
+evals/                      # offline batch evals; imports ai + etl, nothing imports it
   retrieval.py            # Docugami sec-10-q: Recall@k / MRR / all-sources-covered
   ragbench.py             # Vectara open_ragbench retrieval eval (parked)
 frontend/
   app.py          # Streamlit UI: Chat (KB picker, Instant/Deep) + Knowledge Bases admin
+examples/                   # run search or the agent from the CLI, no backend/UI
+  search.py  ask.py       # python -m examples.search | examples.ask --kb <slug> "question"
+nbs/                        # notebooks: explore in-process: retrieval, agent modes + tool trace, eval results
+docker/
+  Dockerfile  docker-compose.yml   # backend + UI containers, data/ mounted from host
 docs/
   PLAN.md          # roadmap: done / next / production-readiness phases
   CHANGELOG.md     # terse per-commit index, points back into PLAN.md for detail
@@ -218,7 +231,8 @@ docs/
   SEC.md           # what SEC filing data is (hierarchy, sections), what we keep, known limits
   ARXIV.md         # what arXiv data is (IDs, categories, versions, formats), what we keep, known limits
 tests/
-  test_retrieval.py, test_db.py, memory/  # pytest, mocked LLM calls, no network
+  ai/  backend/  etl/  evals/  # pytest mirrors the packages; mocked LLM calls, no network
+  test_boundaries.py      # enforces the etl <- ai <- backend import layering
 data/
   kbs/<slug>/            # KB source files + kb.yaml (ingested)
   raw/                   # scratch downloads, not ingested directly (gitignored)

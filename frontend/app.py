@@ -50,19 +50,33 @@ def backend_or_stop():
 
 # ── Chat ─────────────────────────────────────────────────────────────────────
 
-def chat_page():
-    st.title("DocQA Agent")
-    kbs = backend_or_stop()
-    if not kbs:
-        st.info("No knowledge bases yet — create one in the Knowledge Bases page.")
-        return
+def _new_conversation(slug: str) -> dict:
+    return api("POST", "/conversations", json={"agent_type": AGENT_TYPE, "source_type": SOURCE_TYPE, "source_ref": slug})
 
+
+def _load_active_conversation() -> dict | None:
     conversation_id = st.query_params.get("conversation_id")
+    if not conversation_id:
+        return None
     try:
-        active = api("GET", f"/conversations/{conversation_id}") if conversation_id else None
+        return api("GET", f"/conversations/{conversation_id}")
     except RuntimeError:
-        active = None
+        return None
 
+
+def _conversation_history(slug: str, active: dict | None) -> None:
+    st.caption("History")
+    history = api("GET", "/conversations", params={"agent_type": AGENT_TYPE, "source_type": SOURCE_TYPE, "source_ref": slug})
+    for conv in history:
+        is_active = active is not None and conv["id"] == active["id"]
+        label = ("→ " if is_active else "") + (conv["title"] or "New chat")
+        if st.button(label, key=f"conv-{conv['id']}", use_container_width=True):
+            st.query_params["conversation_id"] = str(conv["id"])
+            st.rerun()
+
+
+def _chat_sidebar(kbs: list[dict], active: dict | None) -> tuple[str, str]:
+    """Render the KB picker, mode toggle and history. Returns (kb slug, mode label)."""
     slugs = [kb["slug"] for kb in kbs]
     default_slug = active["source_ref"] if active else st.session_state.get("last_kb", slugs[0])
     with st.sidebar:
@@ -86,17 +100,57 @@ def chat_page():
 
         st.divider()
         if st.button("New chat"):
-            created = api("POST", "/conversations", json={"agent_type": AGENT_TYPE, "source_type": SOURCE_TYPE, "source_ref": slug})
-            st.query_params["conversation_id"] = str(created["id"])
+            st.query_params["conversation_id"] = str(_new_conversation(slug)["id"])
             st.rerun()
 
-        st.caption("History")
-        history = api("GET", "/conversations", params={"agent_type": AGENT_TYPE, "source_type": SOURCE_TYPE, "source_ref": slug})
-        for conv in history:
-            is_active = active is not None and conv["id"] == active["id"]
-            if st.button(("→ " if is_active else "") + (conv["title"] or "New chat"), key=f"conv-{conv['id']}", use_container_width=True):
-                st.query_params["conversation_id"] = str(conv["id"])
-                st.rerun()
+        _conversation_history(slug, active)
+    return slug, mode_label
+
+
+def _iter_sse_payloads(resp: requests.Response):
+    """Yield decoded JSON payloads from the backend's SSE stream until [DONE]."""
+    for line in resp.iter_lines():
+        decoded = line.decode("utf-8") if line else ""
+        if not decoded.startswith("data: "):
+            continue
+        data = decoded[len("data: "):]
+        if data == "[DONE]":
+            return
+        yield json.loads(data)
+
+
+def _stream_reply(conversation_id: int, prompt: str, mode_label: str) -> bool:
+    """Stream the assistant reply into the page. Returns False if it failed."""
+    placeholder, full_text = st.empty(), ""
+    try:
+        with requests.post(
+            f"{BACKEND_URL}/chat",
+            json={"conversation_id": conversation_id, "message": prompt, "mode": MODES[mode_label]},
+            stream=True, timeout=300,
+        ) as resp:
+            resp.raise_for_status()
+            for payload in _iter_sse_payloads(resp):
+                if "error" in payload:
+                    placeholder.empty()
+                    st.error(payload["error"])
+                    return False
+                full_text += payload.get("delta", "")
+                placeholder.markdown(full_text)
+    except requests.RequestException as exc:
+        st.error(f"Chat request failed: {exc}")
+        return False
+    return True
+
+
+def chat_page():
+    st.title("DocQA Agent")
+    kbs = backend_or_stop()
+    if not kbs:
+        st.info("No knowledge bases yet — create one in the Knowledge Bases page.")
+        return
+
+    active = _load_active_conversation()
+    slug, mode_label = _chat_sidebar(kbs, active)
 
     if active:
         for msg in api("GET", f"/conversations/{active['id']}/messages"):
@@ -109,38 +163,15 @@ def chat_page():
     if not prompt:
         return
     if active is None:
-        active = api("POST", "/conversations", json={"agent_type": AGENT_TYPE, "source_type": SOURCE_TYPE, "source_ref": slug})
+        active = _new_conversation(slug)
         st.query_params["conversation_id"] = str(active["id"])
 
     with st.chat_message("user"):
         st.markdown(prompt)
     with st.chat_message("assistant"):
-        placeholder, full_text = st.empty(), ""
-        try:
-            with requests.post(
-                f"{BACKEND_URL}/chat",
-                json={"conversation_id": active["id"], "message": prompt, "mode": MODES[mode_label]},
-                stream=True, timeout=300,
-            ) as resp:
-                resp.raise_for_status()
-                for line in resp.iter_lines():
-                    decoded = line.decode("utf-8") if line else ""
-                    if not decoded.startswith("data: "):
-                        continue
-                    data = decoded[len("data: "):]
-                    if data == "[DONE]":
-                        break
-                    payload = json.loads(data)
-                    if "error" in payload:
-                        placeholder.empty()
-                        st.error(payload["error"])
-                        return
-                    full_text += payload.get("delta", "")
-                    placeholder.markdown(full_text)
-        except requests.RequestException as exc:
-            st.error(f"Chat request failed: {exc}")
-            return
-    st.rerun()
+        ok = _stream_reply(active["id"], prompt, mode_label)
+    if ok:
+        st.rerun()
 
 
 # ── Knowledge Bases ──────────────────────────────────────────────────────────
@@ -149,17 +180,16 @@ def kb_page():
     st.title("Knowledge Bases")
     kbs = backend_or_stop()
 
-    with st.expander("Create a knowledge base", expanded=not kbs):
-        with st.form("create-kb", clear_on_submit=True):
-            name = st.text_input("Name")
-            description = st.text_input("Description")
-            if st.form_submit_button("Create") and name.strip():
-                try:
-                    api("POST", "/kbs", json={"name": name.strip(), "description": description.strip()})
-                    get_kbs.clear()
-                    st.rerun()
-                except RuntimeError as exc:
-                    st.error(str(exc))
+    with st.expander("Create a knowledge base", expanded=not kbs), st.form("create-kb", clear_on_submit=True):
+        name = st.text_input("Name")
+        description = st.text_input("Description")
+        if st.form_submit_button("Create") and name.strip():
+            try:
+                api("POST", "/kbs", json={"name": name.strip(), "description": description.strip()})
+                get_kbs.clear()
+                st.rerun()
+            except RuntimeError as exc:
+                st.error(str(exc))
     if not kbs:
         return
 

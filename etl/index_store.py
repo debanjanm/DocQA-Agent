@@ -2,7 +2,7 @@
 backend's search reads them, so the location, file format and BM25 tokenizer live in one place."""
 
 import logging
-import pickle
+import pickle  # nosec B403
 import re
 
 from langchain_community.vectorstores import FAISS
@@ -21,10 +21,7 @@ BM25_FILENAME = "bm25.pkl"
 # or two real query terms outscore a longer, genuinely relevant chunk — this
 # is standard IR practice, not optional polish (confirmed empirically: an
 # unrelated company's filing was outranking the correct one before this).
-_STOPWORDS = frozenset("""
-a an the of in on at to for with and or is was were be been being
-this that these those it its as by from what which who whom
-""".split())
+_STOPWORDS = frozenset(["a", "an", "the", "of", "in", "on", "at", "to", "for", "with", "and", "or", "is", "was", "were", "be", "been", "being", "this", "that", "these", "those", "it", "its", "as", "by", "from", "what", "which", "who", "whom"])
 
 
 def tokenize(text: str) -> list[str]:
@@ -60,4 +57,4 @@ def read_bm25_or_none(kb_slug: str) -> dict | None:
     if not path.exists():
         return None
     with open(path, "rb") as f:
-        return pickle.load(f)
+        return pickle.load(f)  # noqa: S301  # nosec B301

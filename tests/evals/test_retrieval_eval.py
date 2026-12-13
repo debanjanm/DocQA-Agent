@@ -45,7 +45,7 @@ def test_agent_row_and_summary():
 def test_ask_agent_records_every_search(monkeypatch):
     from types import SimpleNamespace as NS
 
-    from backend.agents.docqa import agent as agent_mod
+    from ai.agent import agent as agent_mod
     from evals.retrieval import ask_agent
 
     doc = lambda src: NS(metadata={"source": src})  # noqa: E731
