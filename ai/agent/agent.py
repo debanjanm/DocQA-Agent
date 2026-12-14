@@ -1,7 +1,6 @@
 """Deep agent bound to a single KB's retrieval tool."""
 
 import logging
-import os
 from pathlib import Path
 
 from deepagents import create_deep_agent
@@ -11,7 +10,7 @@ from langchain_openai import ChatOpenAI
 from langgraph.graph.state import CompiledStateGraph
 
 from ai.agent.citations import CitationLog, source_label
-from ai.config import get_router_config
+from ai.config import get_settings
 from ai.retrieval import search
 from etl.kb import list_kb_documents
 
@@ -62,10 +61,11 @@ _MODE_K = {"instant": 6, "deep": 10}
 def get_model(model_name: str) -> ChatOpenAI:
     """Create the OpenRouter chat model used by the agent."""
     logger.info("creating chat model via openrouter model=%s", model_name)
+    settings = get_settings()
     return ChatOpenAI(
         model=model_name,
-        api_key=os.environ["OPENROUTER_API_KEY"],  # type: ignore[arg-type]
-        base_url="https://openrouter.ai/api/v1",
+        api_key=settings.require_api_key(),
+        base_url=settings.openrouter_base_url,
         streaming=True,
     )
 
@@ -86,8 +86,8 @@ def make_kb_agent(
     """
     logger.info("building deep agent kb_slug=%s mode=%s", kb_slug, mode)
     citations = citations if citations is not None else CitationLog()
-    config = get_router_config()
-    model_name = config.hard_model if mode == "deep" else config.easy_model
+    settings = get_settings()
+    model_name = settings.router_hard_model if mode == "deep" else settings.router_easy_model
     system_prompt = f"{_BASE_SYSTEM_PROMPT}\n\n{_MODE_PROMPTS[mode]}" + (
         f"\n\n{memory_context}" if memory_context else ""
     )

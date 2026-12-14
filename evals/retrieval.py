@@ -17,7 +17,6 @@ import argparse
 import csv
 import json
 import logging
-import os
 import re
 from collections import defaultdict
 from pathlib import Path
@@ -25,6 +24,7 @@ from typing import Any
 
 from langchain_core.documents import Document
 
+from ai.config import get_settings
 from etl.common import atomic_write, looks_like_pdf, make_session
 from etl.logging_config import configure_logging
 from etl.paths import RAW_DIR
@@ -219,7 +219,7 @@ def run_agent(modes: list[str], sample: int, qtype: str) -> None:
     configure_logging(plain=True)
     for noisy in ("ai", "backend", "deepagents", "langchain"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
-    if not os.environ.get("OPENROUTER_API_KEY"):
+    if not get_settings().openrouter_api_key:
         raise SystemExit("OPENROUTER_API_KEY is not set. Export it (or put it in .env) - --agent calls real models.")
     pool = [q for q in load_questions() if q["type"] == qtype]
     step = max(1, len(pool) // sample)

@@ -5,25 +5,21 @@ import logging
 import threading
 import time
 from collections.abc import Iterator
-from pathlib import Path
 from typing import Any, Literal
 
-from dotenv import load_dotenv
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-load_dotenv(Path(__file__).resolve().parent.parent.parent / ".env")
-
-from ai.agent.citations import CitationLog  # noqa: E402
-from ai.agent.errors import friendly_error  # noqa: E402
-from ai.agent.run import stream_answer  # noqa: E402
-from ai.memory import get_memory_manager  # noqa: E402
-from ai.memory.models import MemoryScope  # noqa: E402
-from backend.app import db  # noqa: E402
-from backend.app.logging_config import configure_logging  # noqa: E402
-from etl.kb import (  # noqa: E402
+from ai.agent.citations import CitationLog
+from ai.agent.errors import friendly_error
+from ai.agent.run import stream_answer
+from ai.memory import get_memory_manager
+from ai.memory.models import MemoryScope
+from backend.app import db
+from backend.app.logging_config import configure_logging
+from etl.kb import (
     create_kb,
     delete_kb,
     delete_kb_document,
@@ -32,7 +28,7 @@ from etl.kb import (  # noqa: E402
     list_knowledge_bases,
     save_kb_document,
 )
-from etl.load.ingest import ingest_kb  # noqa: E402
+from etl.load.ingest import ingest_kb
 
 # ── App setup ────────────────────────────────────────────────────────────────
 

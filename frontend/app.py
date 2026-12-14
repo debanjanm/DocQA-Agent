@@ -6,15 +6,30 @@ the URL (?conversation_id=), so a browser refresh or a backend restart loses not
 """
 
 import json
-import os
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import requests
 import streamlit as st
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
-BACKEND_URL = os.environ.get("DOCQA_BACKEND_URL", "http://localhost:8000")
+# ── Settings ─────────────────────────────────────────────────────────────────
+# Defined here, not in an importable module: `streamlit run frontend/app.py` puts frontend/ (not the repo
+# root) on sys.path, and the UI must stay independent of ai/ and etl/.
+
+
+class FrontendSettings(BaseSettings):
+    """UI settings read from the environment or the repo-root ``.env``."""
+
+    model_config = SettingsConfigDict(
+        env_file=Path(__file__).resolve().parent.parent / ".env", env_file_encoding="utf-8", extra="ignore"
+    )
+
+    docqa_backend_url: str = "http://localhost:8000"
+
+
+BACKEND_URL = FrontendSettings().docqa_backend_url
 AGENT_TYPE, SOURCE_TYPE = "docqa", "kb"
 MODES = {"Instant": "instant", "Deep": "deep"}
 MODE_HELP = {

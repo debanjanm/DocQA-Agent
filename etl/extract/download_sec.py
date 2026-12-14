@@ -16,7 +16,6 @@ Run:
 
 import argparse
 import logging
-import os
 import re
 import sys
 import time
@@ -25,6 +24,7 @@ from pathlib import Path
 import requests
 
 from etl.common import Manifest, atomic_write, make_session, write_sidecar
+from etl.config import get_etl_settings
 from etl.logging_config import configure_logging
 from etl.paths import RAW_DIR
 
@@ -183,7 +183,7 @@ def main() -> None:
     parser.add_argument("--end-year", type=int, default=2026)
     args = parser.parse_args()
 
-    email = os.environ.get("SEC_EDGAR_CONTACT_EMAIL")
+    email = get_etl_settings().sec_edgar_contact_email
     if not email:
         sys.exit("SEC_EDGAR_CONTACT_EMAIL not set — SEC blocks requests without a contact email in the User-Agent.")
 
