@@ -7,7 +7,6 @@ API — same model every other KB/eval in Shonku already uses.
 """
 
 import logging
-import os
 from pathlib import Path
 
 import chromadb
@@ -15,6 +14,7 @@ from chromadb import Collection
 from chromadb.api.types import Documents, Embeddings, Where
 from chromadb.utils.embedding_functions import EmbeddingFunction
 
+from ai.config import get_settings
 from ai.memory.models import Memory, MemoryMetadata, MemoryScope, ScoredMemory
 
 logger = logging.getLogger(__name__)
@@ -54,12 +54,12 @@ class ChromaMemoryStore:
     """Vector store for memories on a persistent local ChromaDB collection."""
 
     def __init__(self) -> None:
-        persist_path = os.environ.get("CHROMA_PERSIST_PATH", "./data/chroma")
-        path = Path(persist_path)
+        settings = get_settings()
+        path = Path(settings.chroma_persist_path)
         if not path.is_absolute():
-            path = ROOT / persist_path
+            path = ROOT / path
         path.mkdir(parents=True, exist_ok=True)
-        self._collection_name = os.environ.get("CHROMA_COLLECTION", "memories")
+        self._collection_name = settings.chroma_collection
         self._chroma = chromadb.PersistentClient(path=str(path))
         self._collection: Collection = self._chroma.get_or_create_collection(
             name=self._collection_name,

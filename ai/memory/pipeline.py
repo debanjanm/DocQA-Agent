@@ -8,21 +8,22 @@ instead of through create_deep_agent.
 
 import json
 import logging
-import os
 from datetime import datetime
 
 from langchain_openai import ChatOpenAI
 
+from ai.config import get_settings
 from ai.memory.models import ExtractedFact, MemoryScope, ScoredMemory
 
 logger = logging.getLogger(__name__)
 
 
 def _get_model() -> ChatOpenAI:
+    settings = get_settings()
     return ChatOpenAI(
-        model=os.environ.get("LLM_MODEL", "openai/gpt-5.4-nano"),
-        api_key=os.environ["OPENROUTER_API_KEY"],  # type: ignore[arg-type]
-        base_url=os.environ.get("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
+        model=settings.llm_model,
+        api_key=settings.require_api_key(),
+        base_url=settings.openrouter_base_url,
     )
 
 
