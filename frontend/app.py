@@ -150,6 +150,22 @@ def _iter_sse_payloads(resp: requests.Response) -> Iterator[dict]:
         yield json.loads(data)
 
 
+def trace_caption(summary: dict) -> str:
+    """One line under an answer: latency, searches, model calls, tokens and cost."""
+    secs = (summary.get("duration_ms") or 0) / 1000
+    cost = summary.get("cost_usd")
+    tokens = summary.get("input_tokens", 0) + summary.get("output_tokens", 0)
+    return " · ".join(
+        [
+            f"{secs:.1f}s",
+            f"{summary.get('searches', 0)} searches",
+            f"{summary.get('llm_calls', 0)} model calls",
+            f"{tokens:,} tokens",
+            f"${cost:.4f}" if cost is not None else "cost unknown",
+        ]
+    )
+
+
 def _stream_reply(conversation_id: int, prompt: str, mode_label: str) -> bool:
     """Stream the assistant reply into the page. Returns False if it failed."""
     placeholder, full_text = st.empty(), ""
@@ -166,6 +182,9 @@ def _stream_reply(conversation_id: int, prompt: str, mode_label: str) -> bool:
                     placeholder.empty()
                     st.error(payload["error"])
                     return False
+                if "trace" in payload:
+                    st.session_state["last_trace"] = payload["trace"]
+                    continue
                 full_text += payload.get("delta", "")
                 placeholder.markdown(full_text)
     except requests.RequestException as exc:
@@ -189,6 +208,7 @@ def chat_page() -> None:
         for msg in api("GET", f"/conversations/{active['id']}/messages"):
             with st.chat_message(msg["role"]):
                 st.markdown(msg["content"])
+        _last_trace_caption()
     else:
         st.info("Start typing to begin a new chat, or pick one from the sidebar.")
 
@@ -205,6 +225,43 @@ def chat_page() -> None:
         ok = _stream_reply(active["id"], prompt, mode_label)
     if ok:
         st.rerun()
+
+
+def _last_trace_caption() -> None:
+    """Show the previous answer's cost/latency line once, under the history."""
+    summary = st.session_state.pop("last_trace", None)
+    if summary:
+        st.caption(f"Last answer: {trace_caption(summary)}")
+
+
+# ── Observability ────────────────────────────────────────────────────────────
+
+
+def traces_page() -> None:
+    """Latency, tokens and cost of recent chat turns, from the backend's trace log."""
+    st.title("Observability")
+    backend_or_stop()
+    summary = api("GET", "/traces/summary")
+    overall = summary["all"]
+    if not overall["n"]:
+        st.info("No traces yet. Ask something on the Chat page first.")
+        return
+    cols = st.columns(4)
+    cols[0].metric("Turns", overall["n"])
+    cols[1].metric(
+        "p50 / p95 latency", f"{(overall['p50_ms'] or 0) / 1000:.1f}s / {(overall['p95_ms'] or 0) / 1000:.1f}s"
+    )
+    cols[2].metric("Avg tokens in / out", f"{overall['avg_input_tokens']:,} / {overall['avg_output_tokens']:,}")
+    avg_cost = overall["avg_cost_usd"]
+    cols[3].metric("Avg cost per turn", f"${avg_cost:.4f}" if avg_cost is not None else "unknown")
+    st.subheader("By mode")
+    st.dataframe([{"mode": mode, **stats} for mode, stats in summary["by_mode"].items()], hide_index=True)
+    st.subheader("Recent turns")
+    rows = [
+        {"started": t["started_at"][:19], "mode": t["attrs"].get("mode"), "kb": t["attrs"].get("kb"), **t["totals"]}
+        for t in api("GET", "/traces", params={"limit": 50})
+    ]
+    st.dataframe(rows, hide_index=True)
 
 
 # ── Knowledge Bases ──────────────────────────────────────────────────────────
@@ -306,5 +363,6 @@ st.navigation(
     [
         st.Page(chat_page, title="Chat", icon="💬", default=True),
         st.Page(kb_page, title="Knowledge Bases", icon="📚", url_path="kbs"),
+        st.Page(traces_page, title="Observability", icon="📈", url_path="traces"),
     ]
 ).run()

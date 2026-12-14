@@ -95,6 +95,17 @@ sequenceDiagram
 - **SQLite, not Postgres** — single-user demo app, no concurrent-write
   contention at this scale. Revisit only if that stops being true.
 
+## Observability and evaluation
+
+- **Tracing** (`ai/observability/`): a `Trace` per request collects a span per knowledge-base search
+  and an `LLMCall` per model call (tokens, latency, cost). Model calls are captured by a LangChain
+  callback passed in the run config, so it sees every call inside the deepagents graph without
+  touching the graph. Traces go to a JSONL log, the chat stream (one SSE event before `[DONE]`) and
+  `GET /traces`. Cost comes from OpenRouter's public price list; unknown prices stay unknown.
+- **Evals** (`evals/`) reuse the same pieces: retrieval metrics on `search()` (`retrieval.py`),
+  strategy ablation (`ablation.py`), and answer-level quality with an LLM judge plus cost and latency
+  from traces (`answers.py`), with a human-calibration step for the judge (`calibration.py`).
+
 ## Where the real bugs are
 
 Not restating them here — [PLAN.md](PLAN.md)'s Done section already has the

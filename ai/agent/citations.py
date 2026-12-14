@@ -13,6 +13,11 @@ from langchain_core.documents import Document
 _CITE_RE = re.compile(r"\[(\d+)\]")
 
 
+def cited_numbers(text: str) -> list[int]:
+    """Distinct `[n]` citation numbers in `text`, ascending."""
+    return sorted({int(n) for n in _CITE_RE.findall(text)})
+
+
 def source_label(doc: Document) -> str:
     """Human-readable source for a passage: file name, plus 1-based page when known."""
     source = doc.metadata.get("source") or doc.metadata.get("doc_title") or "unknown"
@@ -31,6 +36,7 @@ class CitationLog:
 
     def __init__(self) -> None:
         self._entries: dict[int, tuple[str, str | None]] = {}
+        self._passages: dict[int, str] = {}
         self._by_chunk: dict[tuple, int] = {}
 
     def add(self, doc: Document) -> int:
@@ -40,7 +46,21 @@ class CitationLog:
             n = len(self._entries) + 1
             self._by_chunk[key] = n
             self._entries[n] = (source_label(doc), doc.metadata.get("source_url"))
+            self._passages[n] = doc.page_content
         return self._by_chunk[key]
+
+    def passage(self, n: int) -> str | None:
+        """Text of retrieved passage `n`, or None if no passage got that number."""
+        return self._passages.get(n)
+
+    def label(self, n: int) -> str | None:
+        """Source label of retrieved passage `n`, or None if no passage got that number."""
+        entry = self._entries.get(n)
+        return entry[0] if entry else None
+
+    def numbers(self) -> list[int]:
+        """Every citation number handed out this turn, in order."""
+        return sorted(self._entries)
 
     def footer(self, answer: str) -> str:
         """Build the Sources footer for the numbers cited in `answer`.
@@ -48,7 +68,7 @@ class CitationLog:
         Numbers that were never retrieved are flagged as unverified. Returns an empty string
         when the answer cites nothing.
         """
-        cited = sorted({int(n) for n in _CITE_RE.findall(answer)})
+        cited = cited_numbers(answer)
         if not cited:
             return ""
         lines = []

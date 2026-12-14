@@ -13,7 +13,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # ── Paths ────────────────────────────────────────────────────────────────────
 
-ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
+ROOT = Path(__file__).resolve().parent.parent
+ENV_FILE = ROOT / ".env"
 
 # ── Settings ─────────────────────────────────────────────────────────────────
 
@@ -35,6 +36,19 @@ class Settings(BaseSettings):
     llm_model: str = "openai/gpt-5.4-nano"
     chroma_persist_path: str = "./data/chroma"
     chroma_collection: str = "memories"
+
+    # Retrieval: optional cross-encoder rerank of the hybrid candidate pool
+    rerank_enabled: bool = False
+    reranker_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    rerank_candidates: int = 30
+
+    # Observability: one JSONL trace per chat turn (latency, tokens, cost, searches)
+    tracing_enabled: bool = True
+    trace_path: Path = ROOT / "data" / "traces" / "traces.jsonl"
+    pricing_lookup: bool = True  # fetch per-token prices from OpenRouter's public /models list
+
+    # Answer-quality evals: the LLM judge
+    eval_judge_model: str = "openai/gpt-5.4-mini"
 
     # Process
     log_level: str = "INFO"

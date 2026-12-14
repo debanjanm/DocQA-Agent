@@ -132,6 +132,58 @@ Scores `ai.retrieval.search()` against [Docugami's sec-10-q](https://github.com/
 (MIT): did the passages come from the file(s) each answer was written from? Broken down by question
 type and table/text. It covers the PDF path, not the SEC HTML path. See [evals/README.md](evals/README.md).
 
+### Retrieval ablation and reranking
+
+```bash
+scripts/run_eval.sh ablation        # dense vs BM25 vs hybrid (RRF) vs hybrid + cross-encoder rerank
+```
+
+Same 193 questions and metrics as above, one row per retrieval configuration, plus ms per query.
+Writes `data/raw/docugami/ablation.md`, a table ready to paste here. The reranker
+(`cross-encoder/ms-marco-MiniLM-L-6-v2`, local, no key) re-scores the fused top 30 and is
+off by default; turn it on for the app with `RERANK_ENABLED=true` once the ablation shows it pays.
+
+### Evaluating answers (faithfulness, citations, cost)
+
+```bash
+scripts/run_eval.sh answers run --sample 20            # real agent + LLM judge, Instant and Deep; costs tokens
+scripts/run_eval.sh answers export-labels --n 50       # judged claims -> CSV to label by hand
+scripts/run_eval.sh answers calibrate                  # judge vs your labels: agreement, Cohen's kappa
+```
+
+Runs the agent on a fixed sample of sec-10-q questions and splits each answer into claims. An LLM
+judge (`EVAL_JUDGE_MODEL`) checks every claim against the passages it cites. Reported per mode:
+
+| metric | meaning |
+|---|---|
+| correctness | answer vs the dataset's reference answer (judge; 1 / 0.5 / 0) |
+| faithfulness | claims supported by the retrieved passages (judge) |
+| citation_precision | (claim, citation) pairs where the cited passage supports the claim (judge) |
+| citation_recall | claims with at least one supporting citation (judge) |
+| citation_coverage / citation_validity | claims with any citation / cited numbers that were really retrieved (no judge) |
+| source_precision / source_recall | cited files vs the files the reference answer came from (no judge) |
+| p50/p95 latency, searches, tokens, cost | from the request trace (see Observability) |
+
+Writes `data/raw/docugami/answer_report.md` (README-ready tables) and a JSON report with every judged
+claim. The judge is only trusted as far as it agrees with a human, so label ~50 claims and report the
+kappa next to the numbers. Details: [evals/README.md](evals/README.md).
+
+## Observability
+
+Every chat turn is traced: total latency, each knowledge-base search (query, sources, time), and each
+model call (model, input/output tokens, time, cost in USD). Costs use OpenRouter's public per-token
+prices, fetched once per process (`PRICING_LOOKUP=false` turns that off; unknown prices show as
+unknown, never guessed).
+
+- **In the chat:** a line under the answer, e.g. `4.2s · 3 searches · 4 model calls · 9,812 tokens · $0.0031`.
+- **Observability page** in the UI: p50/p95 latency, average tokens and cost per turn, by mode, and recent turns.
+- **API:** `GET /traces?limit=&mode=&conversation_id=` and `GET /traces/summary`.
+- **On disk:** one JSON line per turn in `data/traces/traces.jsonl` (`TRACE_PATH`, `TRACING_ENABLED`),
+  easy to load in pandas. The evals use the same traces, so eval reports carry cost and latency too.
+
+Implemented as a LangChain callback (`ai/observability/`) passed in the run config, so it sees every
+model call inside the deepagents graph without touching the agent code; no tracing vendor needed.
+
 ## Memory layer
 
 Deliberately minimal, ported from `AIF-Remembrane` and cut down: one LLM call
@@ -189,7 +241,10 @@ function, cognitive complexity ≤ 15 and a 400-line file limit, all enforced in
 ```
 ai/                         # agent + retrieval + memory; imports etl, never backend
   config.py               # easy/hard model names (instant -> easy, deep -> hard)
-  retrieval.py            # query-time hybrid search: period filter, RRF merge, index cache
+  retrieval.py            # query-time search: dense / bm25 / hybrid (RRF), period filter, index cache
+  rerank.py               # optional local cross-encoder rerank of the fused candidates
+  observability/          # per-request traces: searches, model calls, tokens, cost
+    trace.py  callback.py  pricing.py  store.py
   agent/
     agent.py              # deepagents agent + KB retrieval tool
     run.py                # stream_answer() / answer(): run the agent without the web stack
@@ -204,7 +259,7 @@ ai/                         # agent + retrieval + memory; imports etl, never bac
 backend/                    # serves the API; imports ai + etl, nothing imports it
   app/
     main.py               # FastAPI app: /kbs (+ CRUD: create/delete a KB, list/upload/delete
-                          # its documents, trigger load), /conversations, /chat
+                          # its documents, trigger load), /conversations, /chat, /traces
     db.py                 # SQLite conversation/message persistence
     logging_config.py     # logging setup
 etl/                        # Extract -> Transform -> Load; imports nothing from ai or backend
@@ -221,9 +276,13 @@ etl/                        # Extract -> Transform -> Load; imports nothing from
   common.py  logging_config.py  requirements.txt
 evals/                      # offline batch evals; imports ai + etl, nothing imports it
   retrieval.py            # Docugami sec-10-q: Recall@k / MRR / all-sources-covered
+  ablation.py             # dense vs bm25 vs hybrid vs hybrid+rerank on the same questions
+  answers.py              # answer eval: run agent per mode, judge, cost/latency from traces
+  answer_metrics.py       # claims, faithfulness, citation precision/recall, source match
+  judge.py  calibration.py  # LLM judge; judge-vs-human agreement (Cohen's kappa)
   ragbench.py             # Vectara open_ragbench retrieval eval (parked)
 frontend/
-  app.py          # Streamlit UI: Chat (KB picker, Instant/Deep) + Knowledge Bases admin
+  app.py          # Streamlit UI: Chat (KB picker, Instant/Deep) + Knowledge Bases admin + Observability
 examples/                   # run search or the agent from the CLI, no backend/UI
   search.py  ask.py       # python -m examples.search | examples.ask --kb <slug> "question"
 nbs/                        # notebooks: explore in-process: retrieval, agent modes + tool trace, eval results
@@ -245,4 +304,5 @@ data/
   chroma/                # generated: memory vector store (gitignored)
   faiss_indexes/<slug>/  # generated: FAISS index + bm25.pkl + manifest.json (gitignored)
   shonku.db              # generated: conversations + messages (gitignored)
+  traces/traces.jsonl    # generated: one trace per chat turn (gitignored)
 ```

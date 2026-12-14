@@ -172,12 +172,12 @@ def ask_agent(question: str, mode: str) -> dict:
     searches: list[list[str]] = []
     real_search = agent_mod.search
 
-    def recording_search(kb_slug: str, query: str, k: int = 6) -> list[Document]:
-        docs = real_search(kb_slug, query, k=k)
+    def recording_search(kb_slug: str, query: str, k: int = 6, **kwargs: Any) -> list[Document]:
+        docs = real_search(kb_slug, query, k=k, **kwargs)
         searches.append([Path(d.metadata.get("source", "")).stem for d in docs])
         return docs
 
-    agent_mod.search = recording_search
+    agent_mod.search = recording_search  # type: ignore[assignment]
     try:
         log = CitationLog()
         result = agent_mod.make_kb_agent(KB_SLUG, mode=mode, citations=log).invoke(

@@ -11,6 +11,7 @@ from langgraph.graph.state import CompiledStateGraph
 
 from ai.agent.citations import CitationLog, source_label
 from ai.config import get_settings
+from ai.observability.trace import Trace
 from ai.retrieval import search
 from etl.kb import list_kb_documents
 
@@ -58,6 +59,16 @@ _MODE_K = {"instant": 6, "deep": 10}
 # ── Model and agent ──────────────────────────────────────────────────────────
 
 
+def _traced_search(trace: Trace | None, kb_slug: str, query: str, k: int) -> list:
+    """Run `search`, recording it as a span on the trace when there is one."""
+    if trace is None:
+        return search(kb_slug, query, k=k)
+    with trace.span("search", kb=kb_slug, query=query, k=k) as span:
+        docs = search(kb_slug, query, k=k)
+        span.attrs["sources"] = [source_label(d) for d in docs]
+    return docs
+
+
 def get_model(model_name: str) -> ChatOpenAI:
     """Create the OpenRouter chat model used by the agent."""
     logger.info("creating chat model via openrouter model=%s", model_name)
@@ -67,11 +78,16 @@ def get_model(model_name: str) -> ChatOpenAI:
         api_key=settings.require_api_key(),
         base_url=settings.openrouter_base_url,
         streaming=True,
+        stream_usage=True,  # token counts on streamed replies, for tracing
     )
 
 
 def make_kb_agent(
-    kb_slug: str, memory_context: str = "", mode: str = "instant", citations: CitationLog | None = None
+    kb_slug: str,
+    memory_context: str = "",
+    mode: str = "instant",
+    citations: CitationLog | None = None,
+    trace: Trace | None = None,
 ) -> CompiledStateGraph:
     """Build the DocQA deep agent for one knowledge base.
 
@@ -80,6 +96,7 @@ def make_kb_agent(
         memory_context: Recalled-memory block appended to the system prompt.
         mode: "instant" (small model, one search) or "deep" (larger model, per-sub-question searches).
         citations: Log that numbers retrieved passages; a fresh one is made if omitted.
+        trace: When given, every search is recorded on it as a timed span.
 
     Returns:
         A compiled deepagents graph with the KB search and document-list tools.
@@ -96,7 +113,7 @@ def make_kb_agent(
     def search_knowledge_base(query: str) -> str:
         """Search the currently selected knowledge base for relevant passages."""
         logger.info("tool search_knowledge_base called kb_slug=%s mode=%s query=%r", kb_slug, mode, query)
-        docs = search(kb_slug, query, k=_MODE_K[mode])
+        docs = _traced_search(trace, kb_slug, query, _MODE_K[mode])
         if not docs:
             logger.warning("tool search_knowledge_base found nothing kb_slug=%s query=%r", kb_slug, query)
             return "No relevant passages found in this knowledge base."
