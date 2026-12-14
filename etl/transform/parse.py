@@ -8,10 +8,13 @@ numbers; no headings are invented for them.
 """
 
 import re
+from pathlib import Path
 
 from bs4 import BeautifulSoup, Tag
 from markdownify import markdownify
 from pypdf import PdfReader
+
+# ── Patterns ─────────────────────────────────────────────────────────────────
 
 PAGE_MARKER = "<!-- page {n} -->"
 PAGE_MARKER_RE = re.compile(r"<!-- page (\d+) -->")
@@ -23,41 +26,62 @@ _ITEM_RE = re.compile(r"^(ITEM\s+\d+[A-C]?)\s*[.:\-–—]\s*(.*)$", re.IGNORECA
 _MAX_HEADING_CHARS = 150
 
 
-def _cell_text(cell) -> str:
+# ── HTML tables ──────────────────────────────────────────────────────────────
+
+
+def _cell_text(cell: Tag) -> str:
     return re.sub(r"\s+", " ", cell.get_text(" ", strip=True)).replace("\xa0", " ").strip()
 
 
 def _tidy_tables(soup: Tag) -> None:
-    """SEC tables use many empty spacer cells and put "$", "%" and ")" in cells of
-    their own. Drop the empties and glue those symbols onto their neighbour."""
+    """Clean SEC tables: drop empty spacer cells, glue lone symbols onto neighbours.
+
+    SEC tables use many empty spacer cells and put "$", "%" and ")" in cells of their own.
+    """
     for table in soup.find_all("table"):
         for row in table.find_all("tr"):
-            kept: list[str] = []
-            for cell in row.find_all(["td", "th"]):
-                text = _cell_text(cell)
-                if not text:
-                    continue
-                if kept and text in (")", "%") or kept and kept[-1] in ("$", "("):
-                    kept[-1] += text
-                else:
-                    kept.append(text)
-            for cell in row.find_all(["td", "th"]):
-                cell.decompose()
-            for text in kept:
-                cell = soup.new_tag("td")
-                cell.string = text
-                row.append(cell)
-            if not kept:
-                row.decompose()
+            _rebuild_row(soup, row, _merged_cell_texts(row))
         first = table.find("tr")
         if first is not None and table.find("th") is None:  # first row becomes the Markdown header
             for cell in first.find_all("td"):
                 cell.name = "th"
 
 
+def _merged_cell_texts(row: Tag) -> list[str]:
+    """Non-empty cell texts of a row, with lone "$", "(", ")" and "%" glued to their neighbour."""
+    kept: list[str] = []
+    for cell in row.find_all(["td", "th"]):
+        text = _cell_text(cell)
+        if not text:
+            continue
+        if kept and (text in (")", "%") or kept[-1] in ("$", "(")):
+            kept[-1] += text
+        else:
+            kept.append(text)
+    return kept
+
+
+def _rebuild_row(soup: Tag, row: Tag, texts: list[str]) -> None:
+    """Replace a row's cells with one `<td>` per text; drop the row if there are none."""
+    for cell in row.find_all(["td", "th"]):
+        cell.decompose()
+    if not texts:
+        row.decompose()
+        return
+    for text in texts:
+        cell = soup.new_tag("td")
+        cell.string = text
+        row.append(cell)
+
+
+# ── arXiv math ───────────────────────────────────────────────────────────────
+
+
 def _simplify_math_and_equations(soup: Tag) -> None:
-    """arXiv's HTML renders each formula as MathML plus its TeX source, which reads as the
-    formula twice. Keep the TeX once, and unwrap equation tables into plain lines."""
+    """Keep each arXiv formula's TeX once and unwrap equation tables into plain lines.
+
+    ArXiv's HTML renders each formula as MathML plus its TeX source, which reads as the formula twice.
+    """
     for math in soup.find_all("math"):
         tex = str(math.get("alttext") or "").strip()
         math.replace_with(f" ${tex}$ " if tex else " ")
@@ -73,7 +97,11 @@ def _simplify_math_and_equations(soup: Tag) -> None:
         table.replace_with(holder)
 
 
+# ── HTML to Markdown ─────────────────────────────────────────────────────────
+
+
 def html_to_markdown(html: str) -> str:
+    """Convert raw HTML (SEC or arXiv) into clean Markdown."""
     soup = BeautifulSoup(html, "lxml")
     for tag in soup.find_all(_DROP_TAGS):
         tag.decompose()
@@ -91,9 +119,15 @@ def html_to_markdown(html: str) -> str:
     return md.strip() + "\n"
 
 
+# ── SEC headings ─────────────────────────────────────────────────────────────
+
+
 def promote_sec_headings(md: str) -> str:
-    """`PART II` -> `# PART II`, `Item 1A. Risk Factors` -> `## Item 1A. Risk Factors`
-    when the line stands alone (not a sentence, not a table row)."""
+    """Turn standalone SEC part/item lines into Markdown headings.
+
+    `PART II` -> `# PART II`, `Item 1A. Risk Factors` -> `## Item 1A. Risk Factors`, only when
+    the line stands alone (not a sentence, not a table row).
+    """
     out = []
     for line in md.split("\n"):
         stripped = re.sub(r"\s+", " ", line.strip().strip("*_ ").strip())
@@ -108,7 +142,11 @@ def promote_sec_headings(md: str) -> str:
     return "\n".join(out)
 
 
+# ── PDF ──────────────────────────────────────────────────────────────────────
+
+
 def pages_to_markdown(pages: list[str]) -> str:
+    """Join PDF page texts into Markdown with a `<!-- page N -->` marker before each page."""
     blocks = []
     for n, text in enumerate(pages, 1):
         text = re.sub(r"[ \t]+\n", "\n", text.strip())
@@ -117,5 +155,6 @@ def pages_to_markdown(pages: list[str]) -> str:
     return "\n\n".join(blocks) + "\n"
 
 
-def pdf_to_markdown(path) -> str:
+def pdf_to_markdown(path: Path | str) -> str:
+    """Extract a PDF's text into page-marked Markdown."""
     return pages_to_markdown([page.extract_text() or "" for page in PdfReader(str(path)).pages])

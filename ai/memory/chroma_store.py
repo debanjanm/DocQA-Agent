@@ -7,7 +7,6 @@ API — same model every other KB/eval in Shonku already uses.
 """
 
 import logging
-import os
 from pathlib import Path
 
 import chromadb
@@ -15,6 +14,7 @@ from chromadb import Collection
 from chromadb.api.types import Documents, Embeddings, Where
 from chromadb.utils.embedding_functions import EmbeddingFunction
 
+from ai.config import get_settings
 from ai.memory.models import Memory, MemoryMetadata, MemoryScope, ScoredMemory
 
 logger = logging.getLogger(__name__)
@@ -23,8 +23,11 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 
 
 class _NoOpEmbeddingFunction(EmbeddingFunction):
-    """We always pass pre-computed embeddings directly; this only stops
-    ChromaDB from registering its own default (different dim) model."""
+    """Placeholder embedding function that must never run.
+
+    We always pass pre-computed embeddings directly; this only stops ChromaDB from
+    registering its own default (different dim) model.
+    """
 
     def __call__(self, input: Documents) -> Embeddings:
         raise RuntimeError("_NoOpEmbeddingFunction should never be invoked directly.")
@@ -48,13 +51,15 @@ def _doc_to_memory(id: str, document: str, metadata: dict, embedding: list[float
 
 
 class ChromaMemoryStore:
+    """Vector store for memories on a persistent local ChromaDB collection."""
+
     def __init__(self) -> None:
-        persist_path = os.environ.get("CHROMA_PERSIST_PATH", "./data/chroma")
-        path = Path(persist_path)
+        settings = get_settings()
+        path = Path(settings.chroma_persist_path)
         if not path.is_absolute():
-            path = ROOT / persist_path
+            path = ROOT / path
         path.mkdir(parents=True, exist_ok=True)
-        self._collection_name = os.environ.get("CHROMA_COLLECTION", "memories")
+        self._collection_name = settings.chroma_collection
         self._chroma = chromadb.PersistentClient(path=str(path))
         self._collection: Collection = self._chroma.get_or_create_collection(
             name=self._collection_name,
@@ -64,6 +69,7 @@ class ChromaMemoryStore:
         logger.info("chroma memory collection ready collection=%s path=%s", self._collection_name, path)
 
     def upsert(self, memories: list[Memory]) -> list[str]:
+        """Insert or replace memories; returns their ids."""
         if not memories:
             return []
         ids = [m.id for m in memories]
@@ -77,12 +83,15 @@ class ChromaMemoryStore:
         return ids
 
     def search(self, query_embedding: list[float], scope: MemoryScope, top_k: int = 10) -> list[ScoredMemory]:
+        """Return the memories closest to `query_embedding` within `scope`, best first."""
         where = _build_where(scope)
         if self._collection.count() == 0:
             return []
         try:
             results = self._collection.query(
-                query_embeddings=[query_embedding], n_results=top_k, where=where,  # type: ignore[arg-type]
+                query_embeddings=[query_embedding],  # type: ignore[arg-type]
+                n_results=top_k,
+                where=where,
                 include=["documents", "metadatas", "distances"],
             )
         except Exception as e:
@@ -90,7 +99,9 @@ class ChromaMemoryStore:
             if "greater than number of elements" in err or "Number of requested results" in err:
                 try:
                     results = self._collection.query(
-                        query_embeddings=[query_embedding], n_results=1, where=where,  # type: ignore[arg-type]
+                        query_embeddings=[query_embedding],  # type: ignore[arg-type]
+                        n_results=1,
+                        where=where,
                         include=["documents", "metadatas", "distances"],
                     )
                 except Exception:

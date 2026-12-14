@@ -1,27 +1,29 @@
-"""Memory pipeline: extract facts from a turn, format recalled memories for
-injection. Ported from AIF-Remembrane's pipeline/{extractor,synthesizer}.py
-(its LLM update-decision stage was dropped — see MemoryManager's similarity
-replace). Uses the same sync ChatOpenAI client the docqa agent uses for
-OpenRouter, called directly instead of through create_deep_agent.
+"""Memory pipeline: extract facts from a turn, format recalled memories for injection.
+
+Ported from AIF-Remembrane's
+pipeline/{extractor,synthesizer}.py (its LLM update-decision stage was dropped — see MemoryManager's
+similarity replace). Uses the same sync ChatOpenAI client the docqa agent uses for OpenRouter, called directly
+instead of through create_deep_agent.
 """
 
 import json
 import logging
-import os
 from datetime import datetime
 
 from langchain_openai import ChatOpenAI
 
+from ai.config import get_settings
 from ai.memory.models import ExtractedFact, MemoryScope, ScoredMemory
 
 logger = logging.getLogger(__name__)
 
 
 def _get_model() -> ChatOpenAI:
+    settings = get_settings()
     return ChatOpenAI(
-        model=os.environ.get("LLM_MODEL", "openai/gpt-5.4-nano"),
-        api_key=os.environ["OPENROUTER_API_KEY"],  # type: ignore[arg-type]
-        base_url=os.environ.get("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
+        model=settings.llm_model,
+        api_key=settings.require_api_key(),
+        base_url=settings.openrouter_base_url,
     )
 
 
@@ -103,13 +105,15 @@ Example 2 — output:
 # extracted fact (observed live on a nano-tier model) — reject any fact that
 # matches an example's output verbatim, even though the prompt above now also
 # tells it not to.
-_EXAMPLE_FACT_CONTENTS = frozenset({
-    "the user is a backend engineer at a startup in berlin.",
-    "the user primarily works with python and fastapi.",
-    "the user uses postgresql as their primary database.",
-    "the user dislikes working with orms.",
-    "the user's name is sarah connor.",
-})
+_EXAMPLE_FACT_CONTENTS = frozenset(
+    {
+        "the user is a backend engineer at a startup in berlin.",
+        "the user primarily works with python and fastapi.",
+        "the user uses postgresql as their primary database.",
+        "the user dislikes working with orms.",
+        "the user's name is sarah connor.",
+    }
+)
 
 
 def extract_facts(user_message: str, assistant_message: str, scope: MemoryScope) -> list[ExtractedFact]:
@@ -133,10 +137,12 @@ def extract_facts(user_message: str, assistant_message: str, scope: MemoryScope)
             if content.strip().lower() in _EXAMPLE_FACT_CONTENTS:
                 logger.warning("dropped extracted fact matching a few-shot example verbatim user_id=%s", scope.user_id)
                 continue
-            facts.append(ExtractedFact(
-                content=content,
-                confidence=float(item.get("confidence", 1.0)),
-            ))
+            facts.append(
+                ExtractedFact(
+                    content=content,
+                    confidence=float(item.get("confidence", 1.0)),
+                )
+            )
         except (KeyError, ValueError):
             continue
     logger.info("extracted facts count=%d user_id=%s", len(facts), scope.user_id)

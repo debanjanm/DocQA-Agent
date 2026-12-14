@@ -1,17 +1,59 @@
-"""Env-driven config. Router model names live here, not hardcoded in agent.py."""
+"""Typed, env-driven settings for the AI layer (pydantic-settings).
 
-import os
-from dataclasses import dataclass
+Values come from real environment variables first, then the repo-root ``.env``
+file, then the defaults below. Use :func:`get_settings` instead of reading
+``os.environ`` anywhere in ``ai/`` or ``backend/``.
+"""
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# ── Paths ────────────────────────────────────────────────────────────────────
+
+ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
+
+# ── Settings ─────────────────────────────────────────────────────────────────
 
 
-@dataclass(frozen=True)
-class RouterConfig:
-    easy_model: str
-    hard_model: str
+class Settings(BaseSettings):
+    """Application settings; field names map to upper-case env vars (``llm_model`` -> ``LLM_MODEL``)."""
+
+    model_config = SettingsConfigDict(env_file=ENV_FILE, env_file_encoding="utf-8", extra="ignore")
+
+    # OpenRouter
+    openrouter_api_key: SecretStr | None = None
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
+
+    # Smart router: heuristic picks the easy model (Instant) or the hard model (Deep).
+    router_easy_model: str = "openai/gpt-5.4-nano"
+    router_hard_model: str = "openai/gpt-5.4-mini"
+
+    # Memory layer
+    llm_model: str = "openai/gpt-5.4-nano"
+    chroma_persist_path: str = "./data/chroma"
+    chroma_collection: str = "memories"
+
+    # Process
+    log_level: str = "INFO"
+
+    def require_api_key(self) -> SecretStr:
+        """Return the OpenRouter API key (masked in logs), or raise if it is not configured.
+
+        Raises:
+            RuntimeError: When ``OPENROUTER_API_KEY`` is unset or empty.
+        """
+        if self.openrouter_api_key is None or not self.openrouter_api_key.get_secret_value():
+            raise RuntimeError("OPENROUTER_API_KEY is not set (export it or put it in the repo-root .env).")
+        return self.openrouter_api_key
 
 
-def get_router_config() -> RouterConfig:
-    return RouterConfig(
-        easy_model=os.environ.get("ROUTER_EASY_MODEL", "openai/gpt-5.4-nano"),
-        hard_model=os.environ.get("ROUTER_HARD_MODEL", "openai/gpt-5.4-mini"),
-    )
+# ── Accessor ─────────────────────────────────────────────────────────────────
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Return the process-wide settings, loaded once."""
+    return Settings()

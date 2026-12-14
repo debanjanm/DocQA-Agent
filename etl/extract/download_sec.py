@@ -16,7 +16,6 @@ Run:
 
 import argparse
 import logging
-import os
 import re
 import sys
 import time
@@ -25,10 +24,13 @@ from pathlib import Path
 import requests
 
 from etl.common import Manifest, atomic_write, make_session, write_sidecar
+from etl.config import get_etl_settings
 from etl.logging_config import configure_logging
 from etl.paths import RAW_DIR
 
 logger = logging.getLogger(__name__)
+
+# ── Config ───────────────────────────────────────────────────────────────────
 
 OUTPUT_DIR = RAW_DIR / "sec"
 RATE_LIMIT_SEC = 0.25  # SEC allows 10 req/s; stay well under
@@ -36,7 +38,11 @@ MIN_FILING_BYTES = 1000  # smaller than this is an error page, not a filing
 DEFAULT_TICKERS = "AAPL,AMZN,INTC,MSFT,NVDA"
 
 
+# ── Parsing EDGAR submissions ────────────────────────────────────────────────
+
+
 def calendar_quarter(date_str: str) -> int:
+    """Calendar quarter (1-4) of a YYYY-MM-DD date."""
     return (int(date_str.split("-")[1]) - 1) // 3 + 1
 
 
@@ -54,8 +60,11 @@ def _period_end(block: dict, i: int) -> str:
 
 
 def parse_filings(block: dict, ticker: str, cik: str, forms: set[str], start_year: int, end_year: int) -> list[dict]:
-    """Parse one EDGAR submissions block (the 'recent' dict or an archived file's
-    top level — same parallel-array shape) into filing records."""
+    """Parse one EDGAR submissions block into filing records.
+
+    The block is the 'recent' dict or an archived file's top level; both have the same
+    parallel-array shape.
+    """
     filings = []
     for i, form in enumerate(block.get("form", [])):
         if form not in forms:
@@ -64,19 +73,26 @@ def parse_filings(block: dict, ticker: str, cik: str, forms: set[str], start_yea
         year = int(period_end.split("-")[0])
         if not start_year <= year <= end_year:
             continue
-        filings.append({
-            "accession": block["accessionNumber"][i].replace("-", ""),
-            "filing_date": block["filingDate"][i],
-            "period_end": period_end,
-            "primary_doc": block["primaryDocument"][i],
-            "cik": cik, "ticker": ticker, "form": form, "year": year,
-            "quarter": calendar_quarter(period_end),
-        })
+        filings.append(
+            {
+                "accession": block["accessionNumber"][i].replace("-", ""),
+                "filing_date": block["filingDate"][i],
+                "period_end": period_end,
+                "primary_doc": block["primaryDocument"][i],
+                "cik": cik,
+                "ticker": ticker,
+                "form": form,
+                "year": year,
+                "quarter": calendar_quarter(period_end),
+            }
+        )
     return filings
 
 
-def fetch_filings(session: requests.Session, cik: str, ticker: str, forms: set[str],
-                  start_year: int, end_year: int) -> list[dict]:
+def fetch_filings(
+    session: requests.Session, cik: str, ticker: str, forms: set[str], start_year: int, end_year: int
+) -> list[dict]:
+    """Collect a company's filings of the given forms and year range from EDGAR."""
     resp = session.get(f"https://data.sec.gov/submissions/CIK{cik}.json")
     resp.raise_for_status()
     data = resp.json()["filings"]
@@ -95,7 +111,11 @@ def fetch_filings(session: requests.Session, cik: str, ticker: str, forms: set[s
     return sorted(unique.values(), key=lambda f: f["period_end"])
 
 
+# ── Fetching ─────────────────────────────────────────────────────────────────
+
+
 def lookup_ciks(session: requests.Session, tickers: list[str]) -> dict[str, str]:
+    """Map tickers to zero-padded CIKs using EDGAR's company_tickers.json."""
     resp = session.get("https://www.sec.gov/files/company_tickers.json")
     resp.raise_for_status()
     by_ticker = {row["ticker"].upper(): f"{row['cik_str']:010d}" for row in resp.json().values()}
@@ -106,16 +126,21 @@ def lookup_ciks(session: requests.Session, tickers: list[str]) -> dict[str, str]
 
 
 def output_stem(filing: dict) -> str:
+    """File name stem for a filing, e.g. '2023 Q2 NVDA' or '2023 10-K AAPL'."""
     label = f"Q{filing['quarter']}" if filing["form"] == "10-Q" else filing["form"]
     return f"{filing['year']} {label} {filing['ticker']}"
 
 
 def filing_url(filing: dict) -> str:
-    return (f"https://www.sec.gov/Archives/edgar/data/{int(filing['cik'])}/"
-            f"{filing['accession']}/{filing['primary_doc']}")
+    """EDGAR archive URL of a filing's primary document."""
+    return (
+        f"https://www.sec.gov/Archives/edgar/data/{int(filing['cik'])}/"
+        f"{filing['accession']}/{filing['primary_doc']}"
+    )
 
 
 def process_filing(session: requests.Session, filing: dict, out_dir: Path, manifest: Manifest) -> bool:
+    """Download one filing into `out_dir` and record it; returns True on success."""
     url = filing_url(filing)
     try:
         resp = session.get(url)
@@ -124,12 +149,19 @@ def process_filing(session: requests.Session, filing: dict, out_dir: Path, manif
             raise ValueError(f"response is only {len(resp.content)} bytes, not a filing")
         out_path = out_dir / f"{output_stem(filing)}.htm"
         atomic_write(out_path, resp.content)
-        write_sidecar(out_path, {
-            "source_url": url, "ticker": filing["ticker"], "form": filing["form"],
-            "accession": filing["accession"], "period_end": filing["period_end"],
-            "filing_date": filing["filing_date"], "fiscal_year": filing["year"],
-            **({"fiscal_quarter": filing["quarter"]} if filing["form"] == "10-Q" else {}),
-        })
+        write_sidecar(
+            out_path,
+            {
+                "source_url": url,
+                "ticker": filing["ticker"],
+                "form": filing["form"],
+                "accession": filing["accession"],
+                "period_end": filing["period_end"],
+                "filing_date": filing["filing_date"],
+                "fiscal_year": filing["year"],
+                **({"fiscal_quarter": filing["quarter"]} if filing["form"] == "10-Q" else {}),
+            },
+        )
         manifest.record_ok(filing["accession"], out_path.name, url, resp.content)
         return True
     except Exception as exc:  # one bad filing must not stop the run
@@ -138,7 +170,11 @@ def process_filing(session: requests.Session, filing: dict, out_dir: Path, manif
         return False
 
 
+# ── CLI ──────────────────────────────────────────────────────────────────────
+
+
 def main() -> None:
+    """CLI entry point."""
     configure_logging(plain=True)
     parser = argparse.ArgumentParser(description="Download SEC filings as raw HTML, with resume.")
     parser.add_argument("--tickers", default=DEFAULT_TICKERS, help="Comma-separated tickers.")
@@ -147,7 +183,7 @@ def main() -> None:
     parser.add_argument("--end-year", type=int, default=2026)
     args = parser.parse_args()
 
-    email = os.environ.get("SEC_EDGAR_CONTACT_EMAIL")
+    email = get_etl_settings().sec_edgar_contact_email
     if not email:
         sys.exit("SEC_EDGAR_CONTACT_EMAIL not set — SEC blocks requests without a contact email in the User-Agent.")
 

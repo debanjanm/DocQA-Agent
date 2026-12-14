@@ -10,6 +10,6 @@ langchain
 langchain-openai
 deepagents
 chromadb
-python-dotenv
+pydantic-settings
 huggingface_hub
 pytest

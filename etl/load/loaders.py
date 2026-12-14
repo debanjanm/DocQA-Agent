@@ -16,6 +16,7 @@ SUPPORTED_EXTENSIONS = set(_LOADERS)
 
 
 def load_source_file(path: Path) -> list[Document]:
+    """Load a source file with the loader for its extension."""
     loader_cls = _LOADERS.get(path.suffix.lower())
     if loader_cls is None:
         raise ValueError(f"Unsupported file type: {path.suffix}")

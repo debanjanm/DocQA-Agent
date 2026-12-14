@@ -112,8 +112,17 @@ class _FilingSession:
         return resp
 
 
-FILING = {"accession": "000125000001", "filing_date": "2025-05-02", "period_end": "2025-03-29",
-          "primary_doc": "a.htm", "cik": "0000320193", "ticker": "AAPL", "form": "10-Q", "year": 2025, "quarter": 1}
+FILING = {
+    "accession": "000125000001",
+    "filing_date": "2025-05-02",
+    "period_end": "2025-03-29",
+    "primary_doc": "a.htm",
+    "cik": "0000320193",
+    "ticker": "AAPL",
+    "form": "10-Q",
+    "year": 2025,
+    "quarter": 1,
+}
 
 
 def test_process_filing_stores_raw_html_sidecar_and_manifest(tmp_path):

@@ -1,6 +1,8 @@
-"""arXiv extractor: topic search -> full-text HTML (arxiv.org, then ar5iv), falling back
-to the paper's PDF. Fetch and store only, into data/raw/arxiv/<topic>/; the transform
-stage (etl/transform/build_kb.py) turns the files into clean Markdown.
+"""arXiv extractor.
+
+Topic search -> full-text HTML (arxiv.org, then ar5iv), falling back to the paper's PDF. Fetch and store only,
+into data/raw/arxiv/<topic>/; the transform stage (etl/transform/build_kb.py) turns the files into clean
+Markdown.
 
 Robustness: retrying session for every fetch (including the PDF — the arxiv
 library's own download has no retry and can leave a partial file), atomic
@@ -18,6 +20,7 @@ import re
 from pathlib import Path
 
 import arxiv
+import requests
 
 from etl.common import Manifest, atomic_write, looks_like_pdf, make_session, write_sidecar
 from etl.logging_config import configure_logging
@@ -29,8 +32,11 @@ OUTPUT_DIR = RAW_DIR / "arxiv"
 MIN_HTML_CHARS = 20_000  # shorter than this is an abstract/stub page, not a paper
 
 FULL_TEXT_MARKERS = (
-    "<article", 'class="ltx_paper"', 'class="ltx_content"',
-    'id="main-content"', '<section class="ltx_section"',
+    "<article",
+    'class="ltx_paper"',
+    'class="ltx_content"',
+    'id="main-content"',
+    '<section class="ltx_section"',
 )
 ABSTRACT_ONLY_MARKERS = ('<div id="abs">', 'class="abstract mathjax"', "no html for", "not yet available")
 
@@ -46,7 +52,7 @@ def _is_full_text_html(html: str) -> bool:
     return any(marker in lower for marker in FULL_TEXT_MARKERS)
 
 
-def _fetch_html(session, url: str) -> bytes | None:
+def _fetch_html(session: requests.Session, url: str) -> bytes | None:
     try:
         resp = session.get(url)
     except Exception as exc:
@@ -57,7 +63,7 @@ def _fetch_html(session, url: str) -> bytes | None:
     return None
 
 
-def _fetch_pdf(session, url: str) -> bytes:
+def _fetch_pdf(session: requests.Session, url: str) -> bytes:
     resp = session.get(url)
     resp.raise_for_status()
     if not looks_like_pdf(resp.content):
@@ -66,6 +72,7 @@ def _fetch_pdf(session, url: str) -> bytes:
 
 
 def download_topic(topic: str, count: int, out_dir: Path) -> None:
+    """Search arXiv for `topic` and download up to `count` papers into `out_dir`."""
     out_dir.mkdir(parents=True, exist_ok=True)
     session = make_session("DocQA-Agent research tool (arxiv downloader)")
     manifest = Manifest(out_dir)
@@ -83,17 +90,24 @@ def download_topic(topic: str, count: int, out_dir: Path) -> None:
         stem = f"{paper_id}_{_clean_filename(result.title)}"
         logger.info("[%d/%d] %s (%s)", i, len(results), result.title, paper_id)
         try:
-            html = _fetch_html(session, f"https://arxiv.org/html/{paper_id}") \
-                or _fetch_html(session, f"https://ar5iv.labs.arxiv.org/html/{paper_id}")
+            html = _fetch_html(session, f"https://arxiv.org/html/{paper_id}") or _fetch_html(
+                session, f"https://ar5iv.labs.arxiv.org/html/{paper_id}"
+            )
             if html is not None:
                 out_path, data = out_dir / f"{stem}.html", html
             else:
                 out_path, data = out_dir / f"{stem}.pdf", _fetch_pdf(session, result.pdf_url)
             atomic_write(out_path, data)
-            write_sidecar(out_path, {
-                "source_url": result.entry_id, "arxiv_id": paper_id, "title": result.title,
-                "authors": [a.name for a in result.authors], "published": result.published.date().isoformat(),
-            })
+            write_sidecar(
+                out_path,
+                {
+                    "source_url": result.entry_id,
+                    "arxiv_id": paper_id,
+                    "title": result.title,
+                    "authors": [a.name for a in result.authors],
+                    "published": result.published.date().isoformat(),
+                },
+            )
             manifest.record_ok(paper_id, out_path.name, result.entry_id, data)
             logger.info("  saved (%s)", out_path.suffix[1:])
             ok += 1
@@ -106,8 +120,11 @@ def download_topic(topic: str, count: int, out_dir: Path) -> None:
 
 
 def main() -> None:
+    """CLI entry point."""
     configure_logging(plain=True)
-    parser = argparse.ArgumentParser(description="Download arXiv papers by topic (HTML-first, PDF fallback, resumable).")
+    parser = argparse.ArgumentParser(
+        description="Download arXiv papers by topic (HTML-first, PDF fallback, resumable)."
+    )
     parser.add_argument("--topic", required=True, help="Search topic/query.")
     parser.add_argument("--count", type=int, default=10, help="Number of papers to fetch.")
     args = parser.parse_args()

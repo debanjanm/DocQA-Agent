@@ -20,10 +20,14 @@ jobs:
           python -m pip install --upgrade pip
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements-dev.txt
-      - name: Lint (ruff)
+      - name: Format (black)
+        run: black --check .
+      - name: Lint, imports, docstrings, type-hint coverage (ruff)
         run: ruff check .
       - name: Type check (mypy)
         run: mypy ai backend etl evals examples frontend scripts
+      - name: Cognitive complexity (complexipy, max 15)
+        run: complexipy -q ai backend etl evals examples frontend scripts tests --max-complexity-allowed 15
       - name: File length limit (400 lines)
         run: python scripts/check_file_length.py
       - name: Security scan (bandit)

@@ -7,16 +7,13 @@ Needs OPENROUTER_API_KEY in the repo-root .env (a few cents per question at most
 """
 
 import argparse
-from pathlib import Path
-
-from dotenv import load_dotenv
 
 from ai.agent.run import stream_answer
 from etl.logging_config import configure_logging
 
 
 def main() -> None:
-    load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+    """CLI entry point."""
     configure_logging(plain=True)
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("question")
