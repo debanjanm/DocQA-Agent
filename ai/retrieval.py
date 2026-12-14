@@ -9,10 +9,13 @@ import logging
 import re
 import threading
 import time
+from typing import Literal
 
 from langchain_community.vectorstores import FAISS
 from langchain_core.documents import Document
 
+from ai.config import get_settings
+from ai.rerank import rerank_docs
 from etl.index_store import load_index_or_none, read_bm25_or_none, tokenize
 
 logger = logging.getLogger(__name__)
@@ -110,60 +113,69 @@ def _rrf_merge(ranked_lists: list[list[Document]], k: int) -> list[Document]:
     return [doc_by_key[key] for key in ranked_keys[:k]]
 
 
-def search(kb_slug: str, query: str, k: int = 6) -> list[Document]:
-    """Hybrid FAISS + BM25 search over one KB.
+Strategy = Literal["dense", "bm25", "hybrid"]
+STRATEGIES: tuple[Strategy, ...] = ("dense", "bm25", "hybrid")
 
-    If the query names a fiscal quarter, results are filtered to that filing. Dense and keyword
-    rankings are merged with Reciprocal Rank Fusion.
+
+def _dense(index: FAISS, query: str, n: int) -> list[Document]:
+    return index.similarity_search(query, k=n)
+
+
+def _sparse(bundle: dict, query: str, n: int) -> list[Document]:
+    scores = bundle["bm25"].get_scores(tokenize(query))
+    order = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)[:n]
+    return [bundle["docs"][i] for i in order]
+
+
+def _candidates(kb_slug: str, query: str, n: int, strategy: Strategy) -> list[Document]:
+    """Up to `n` ranked candidates from one strategy, narrowed to a named fiscal quarter if any."""
+    period = _parse_query_period(query)
+    # Over-fetch when a period was named so narrowing to that quarter doesn't starve the pool.
+    fetch_n = n * 3 if period else n
+    bundle = load_bm25_or_none(kb_slug)
+    if bundle is None and strategy != "dense":
+        # Not yet re-ingested since hybrid search was added: fall back to dense, don't error.
+        logger.info("kb_slug=%s has no bm25 index, using dense search", kb_slug)
+        strategy = "dense"
+    ranked: list[list[Document]] = []
+    if strategy in ("dense", "hybrid"):
+        ranked.append(_dense(load_index(kb_slug), query, fetch_n))
+    if strategy in ("bm25", "hybrid") and bundle is not None:
+        ranked.append(_sparse(bundle, query, fetch_n))
+    if period:
+        ranked = [_filter_by_period(docs, *period) for docs in ranked]
+    return _rrf_merge(ranked, k=n)  # one list: same order, deduplicated
+
+
+def search(
+    kb_slug: str,
+    query: str,
+    k: int = 6,
+    *,
+    strategy: Strategy = "hybrid",
+    rerank: bool | None = None,
+) -> list[Document]:
+    """Search one KB: dense (FAISS), keyword (BM25) or both merged with Reciprocal Rank Fusion.
+
+    If the query names a fiscal quarter, results are filtered to that filing. With rerank on,
+    a wider candidate pool is re-scored by a cross-encoder and its top `k` returned.
 
     Args:
         kb_slug: KB to search.
         query: User or agent query.
         k: Number of passages to return.
+        strategy: "hybrid" (default), "dense" or "bm25"; the last two exist for ablations.
+        rerank: Cross-encoder rerank; None means the ``RERANK_ENABLED`` setting.
 
     Returns:
         Up to `k` passages, best first.
     """
-    logger.info("search kb_slug=%s k=%d query=%r", kb_slug, k, query)
+    settings = get_settings()
+    use_rerank = settings.rerank_enabled if rerank is None else rerank
+    logger.info("search kb_slug=%s k=%d strategy=%s rerank=%s query=%r", kb_slug, k, strategy, use_rerank, query)
     start = time.monotonic()
-    index = load_index(kb_slug)
-    bundle = load_bm25_or_none(kb_slug)
-    period = _parse_query_period(query)
-
-    if bundle is None:
-        # Not yet re-ingested since hybrid search was added — fall back to
-        # plain dense search rather than erroring.
-        fetch_k = k * 3 if period else k
-        results = index.similarity_search(query, k=fetch_k)
-        if period:
-            results = _filter_by_period(results, *period)[:k]
-        logger.info(
-            "search kb_slug=%s (dense-only, no bm25 index) returned %d results in %.3fs",
-            kb_slug,
-            len(results),
-            time.monotonic() - start,
-        )
-        return results
-
-    # Over-fetch a wider pool when a period was named so narrowing to that
-    # exact quarter doesn't starve the final top-k.
-    fetch_k = max(k * 2, 12) * (3 if period else 1)
-    dense_results = index.similarity_search(query, k=fetch_k)
-
-    query_tokens = tokenize(query)
-    bm25_scores = bundle["bm25"].get_scores(query_tokens)
-    sparse_order = sorted(range(len(bm25_scores)), key=lambda i: bm25_scores[i], reverse=True)[:fetch_k]
-    sparse_results = [bundle["docs"][i] for i in sparse_order]
-
-    if period:
-        dense_results = _filter_by_period(dense_results, *period)
-        sparse_results = _filter_by_period(sparse_results, *period)
-
-    results = _rrf_merge([dense_results, sparse_results], k=k)
-    logger.info(
-        "search kb_slug=%s (hybrid) returned %d results in %.3fs",
-        kb_slug,
-        len(results),
-        time.monotonic() - start,
-    )
+    pool = max(k * 2, 12, settings.rerank_candidates if use_rerank else 0)
+    candidates = _candidates(kb_slug, query, pool, strategy)
+    results = rerank_docs(query, candidates, k) if use_rerank else candidates[:k]
+    logger.info("search kb_slug=%s returned %d results in %.3fs", kb_slug, len(results), time.monotonic() - start)
     return results

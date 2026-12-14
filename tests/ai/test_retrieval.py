@@ -45,3 +45,66 @@ def test_rrf_merge_respects_k():
     docs = [Document(str(i), metadata={"source": "x.pdf", "chunk_index": i}) for i in range(5)]
     merged = _rrf_merge([docs], k=2)
     assert len(merged) == 2
+
+
+# ── Strategies and rerank ────────────────────────────────────────────────────
+
+import ai.retrieval as retrieval_mod  # noqa: E402
+
+
+class _FakeIndex:
+    def __init__(self, docs):
+        self.docs = docs
+
+    def similarity_search(self, query, k):
+        return self.docs[:k]
+
+
+class _FakeBM25:
+    def __init__(self, scores):
+        self.scores = scores
+
+    def get_scores(self, tokens):
+        return self.scores
+
+
+def _docs(*names):
+    return [Document(n, metadata={"source": f"{n}.md", "chunk_index": 0}) for n in names]
+
+
+def _patch(monkeypatch, bm25=True):
+    dense = _docs("a", "b", "c")
+    sparse_docs = _docs("c", "d", "a")
+    monkeypatch.setattr(retrieval_mod, "load_index", lambda kb: _FakeIndex(dense))
+    bundle = {"bm25": _FakeBM25([3.0, 2.0, 1.0]), "docs": sparse_docs} if bm25 else None
+    monkeypatch.setattr(retrieval_mod, "load_bm25_or_none", lambda kb: bundle)
+
+
+def _names(docs):
+    return [d.page_content for d in docs]
+
+
+def test_search_strategies(monkeypatch):
+    _patch(monkeypatch)
+    assert _names(retrieval_mod.search("kb", "q", k=2, strategy="dense", rerank=False)) == ["a", "b"]
+    assert _names(retrieval_mod.search("kb", "q", k=2, strategy="bm25", rerank=False)) == ["c", "d"]
+    # a and c are in both lists, so hybrid puts them first
+    assert _names(retrieval_mod.search("kb", "q", k=2, strategy="hybrid", rerank=False)) == ["a", "c"]
+
+
+def test_search_falls_back_to_dense_without_bm25(monkeypatch):
+    _patch(monkeypatch, bm25=False)
+    assert _names(retrieval_mod.search("kb", "q", k=2, strategy="bm25", rerank=False)) == ["a", "b"]
+
+
+def test_search_rerank_reorders_candidates(monkeypatch):
+    _patch(monkeypatch)
+    seen = {}
+
+    def fake_rerank(query, docs, k):
+        seen["pool"] = _names(docs)
+        return sorted(docs, key=lambda d: d.page_content, reverse=True)[:k]
+
+    monkeypatch.setattr(retrieval_mod, "rerank_docs", fake_rerank)
+    assert _names(retrieval_mod.search("kb", "q", k=2, strategy="hybrid", rerank=True)) == ["d", "c"]
+    assert set(seen["pool"]) == {"a", "b", "c", "d"}  # reranker sees the whole fused pool

@@ -17,6 +17,7 @@ from ai.agent.errors import friendly_error
 from ai.agent.run import stream_answer
 from ai.memory import get_memory_manager
 from ai.memory.models import MemoryScope
+from ai.observability import Trace, read_traces, record_trace, summarize_traces
 from backend.app import db
 from backend.app.logging_config import configure_logging
 from etl.kb import (
@@ -253,6 +254,7 @@ def chat(req: ChatRequest) -> StreamingResponse:
     if agent_type != "docqa":
         raise HTTPException(status_code=400, detail=f"Unknown agent_type: {agent_type}")
     citations = CitationLog()
+    trace = Trace("chat", conversation_id=req.conversation_id, kb=source_ref, mode=req.mode)
 
     def event_stream() -> Iterator[str]:
         start = time.monotonic()
@@ -260,7 +262,7 @@ def chat(req: ChatRequest) -> StreamingResponse:
         parts: list[str] = []
         try:
             for text in stream_answer(
-                source_ref, messages, mode=req.mode, memory_context=memory_context, citations=citations
+                source_ref, messages, mode=req.mode, memory_context=memory_context, citations=citations, trace=trace
             ):
                 chunk_count += 1
                 parts.append(text)
@@ -284,7 +286,30 @@ def chat(req: ChatRequest) -> StreamingResponse:
             )
         except Exception as exc:
             logger.exception("chat stream failed conversation_id=%d agent_type=%s", req.conversation_id, agent_type)
+            trace.finish(error=type(exc).__name__)
             yield f"data: {json.dumps({'error': friendly_error(exc, source_ref)})}\n\n"
+        record_trace(trace)
+        yield f"data: {json.dumps({'trace': trace.summary()})}\n\n"
         yield "data: [DONE]\n\n"
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+
+# ── Observability ────────────────────────────────────────────────────────────
+
+
+@app.get("/traces")
+def list_traces(limit: int = 50, conversation_id: int | None = None, mode: str | None = None) -> list[dict]:
+    """Most recent chat traces (latency, searches, model calls, tokens, cost), newest first."""
+    filters: dict[str, Any] = {}
+    if conversation_id is not None:
+        filters["conversation_id"] = conversation_id
+    if mode is not None:
+        filters["mode"] = mode
+    return read_traces(limit=limit, **filters)
+
+
+@app.get("/traces/summary")
+def traces_summary(limit: int = 500) -> dict:
+    """p50/p95 latency, average tokens and cost over recent traces, overall and per mode."""
+    return summarize_traces(read_traces(limit=limit))

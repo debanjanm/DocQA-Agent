@@ -7,6 +7,19 @@ verified live) stays in [PLAN.md](PLAN.md) — this file is the terse index.
 
 ## [Unreleased]
 
+### Added
+- Observability (`ai/observability/`): a trace per chat turn with latency, every search (query,
+  sources, time) and every model call (tokens, time, USD cost from OpenRouter's public prices), via a
+  LangChain callback. Written to `data/traces/traces.jsonl`, sent to the UI as a line under each
+  answer, shown on a new Observability page, and served at `GET /traces` and `GET /traces/summary`.
+- Answer-level evals (`evals/answers.py`, `evals/answer_metrics.py`, `evals/judge.py`): correctness,
+  faithfulness, citation precision/recall/coverage/validity and source precision/recall per mode,
+  with p50/p95 latency, tokens and cost from the traces. `evals/calibration.py` exports judged claims
+  for hand labelling and reports judge-human agreement and Cohen's kappa.
+- Retrieval strategies and reranking: `search(strategy="dense"|"bm25"|"hybrid", rerank=...)`, an
+  optional local cross-encoder reranker (`ai/rerank.py`, `RERANK_ENABLED`, off by default) and
+  `evals/ablation.py` comparing dense, BM25, hybrid and hybrid + rerank on sec-10-q.
+
 ### Changed
 - Clean-code standard (see [CONTRIBUTING.md](../CONTRIBUTING.md)): black formatting, isort-rule
   imports, type hints and Google-style docstrings on every function, cognitive complexity ≤ 15

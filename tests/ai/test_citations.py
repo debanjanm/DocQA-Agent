@@ -50,3 +50,13 @@ def test_label_includes_section_and_page():
     assert source_label(d) == "2025 Q1 AAPL.md, PART I > Item 2. Management's Discussion and Analysis"
     d.metadata["page"] = 2
     assert source_label(d).startswith("2025 Q1 AAPL.md, p.3, PART I")
+
+
+def test_passage_label_and_numbers():
+    from ai.agent.citations import cited_numbers
+
+    log = CitationLog()
+    n = log.add(Document("PTO is 20 days.", metadata={"source": "pto.md", "chunk_index": 0}))
+    assert log.passage(n) == "PTO is 20 days." and log.label(n) == "pto.md" and log.numbers() == [1]
+    assert log.passage(9) is None and log.label(9) is None
+    assert cited_numbers("a [2] b [1][2]") == [1, 2]
